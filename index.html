@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="styles.css" />
     <script src="i18n.js" defer></script>
     <script src="script.js" defer></script>
+    <script src="weekly-paint.js" defer></script>
   </head>
   <body>
     <div class="app" id="year-view">
@@ -162,7 +163,14 @@
         <button class="day-primary" type="button" id="add-week-event" aria-haspopup="dialog">＋ Добавить событие</button>
         <button class="weekly-back" type="button" id="import-monthly-plan" aria-haspopup="dialog" aria-controls="monthly-plan-dialog">Импорт плана</button>
         <input type="file" id="monthly-plan-file" accept=".json,application/json" hidden>
+        <button class="weekly-back" type="button" id="week-paint" aria-pressed="false" aria-controls="week-paint-tools"><span class="paint-swatch" aria-hidden="true"></span><span></span></button>
       </header>
+      <div id="week-paint-tools" hidden>
+        <div id="week-paint-palette" class="weekly-event-colours" role="group" aria-label="Цвет"></div>
+        <button id="week-paint-more" class="day-secondary" type="button" aria-haspopup="dialog" hidden></button>
+      </div>
+      <div id="week-paint-result" hidden><span role="status"></span> <button type="button" id="undo-week-paint" class="day-secondary">Отменить</button></div>
+      <p id="week-paint-error" class="weekly-event-error" role="alert" hidden></p>
       <div class="weekly-crumb">
         <strong id="week-range" aria-live="polite" aria-atomic="true"></strong>
         <span id="week-selected"></span>
@@ -174,6 +182,25 @@
         <div class="weekly-days" id="week-days"></div>
       </section>
     </main>
+    <div class="day-backdrop" id="week-paint-dialog" role="dialog" aria-modal="true" aria-labelledby="week-paint-title" hidden>
+      <section class="day-dialog weekly-event-dialog">
+        <header class="day-dialog-header">
+          <h2 id="week-paint-title"></h2>
+          <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть форму"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2"/></svg></button>
+        </header>
+        <label class="yearly-field">Период<select id="week-paint-range">
+          <option value="month">За выбранный месяц</option>
+          <option value="future">С выбранной даты и дальше</option>
+        </select></label>
+        <p><span class="paint-swatch" aria-hidden="true"></span> <span id="week-paint-preview" role="status"></span></p>
+        <label><input type="checkbox" id="week-paint-remember"> <span id="week-paint-rule-label"></span></label>
+        <p id="week-paint-dialog-error" class="weekly-event-error" role="alert" hidden></p>
+        <footer class="day-dialog-footer">
+          <button class="day-secondary" data-close-dialog type="button">Отмена</button>
+          <button class="day-primary" id="apply-week-paint" type="button">Применить</button>
+        </footer>
+      </section>
+    </div>
     <div class="day-backdrop" id="monthly-plan-dialog" role="dialog" aria-modal="true" aria-labelledby="monthly-plan-title" hidden>
       <section class="day-dialog weekly-event-dialog">
         <header class="day-dialog-header">

@@ -660,6 +660,7 @@ function refreshLanguage(language) {
   if (language === interfaceLanguage) return;
   setInterfaceLanguage(language);
   updateHelperIndicator();
+  updateWeekPaintControls();
   const left = calendarScroll.scrollLeft;
   renderCalendar(displayedYear);
   syncYearFilters();
@@ -881,6 +882,19 @@ function requireRestoreReload(message) {
   reload.focus();
 }
 
+function writeStorageBatch(original, writes, attempted) {
+  const expected = new Map(original);
+  for (const [key, raw] of writes) {
+    if (!restoreStorageMatches(expected)) throw new Error("conflict");
+    if (raw === original.get(key)) continue;
+    attempted.push(key);
+    if (raw === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, raw);
+    expected.set(key, raw);
+  }
+  if (!restoreStorageMatches(expected)) throw new Error("verification failed");
+}
+
 function confirmBackupRestore() {
   if (activeDialog !== restoreDialog || !pendingRestore || restoreConfirm.disabled || restoreNeedsReload) return;
   const { original, writes } = pendingRestore;
@@ -894,18 +908,9 @@ function confirmBackupRestore() {
     document.querySelector("#cancel-backup-restore").focus();
     return;
   }
-  const expected = new Map(original);
   const attempted = [];
   try {
-    for (const [key, raw] of writes) {
-      if (!restoreStorageMatches(expected)) throw new Error("conflict");
-      if (raw === original.get(key)) continue;
-      attempted.push(key);
-      if (raw === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, raw);
-      expected.set(key, raw);
-    }
-    if (!restoreStorageMatches(expected)) throw new Error("verification failed");
+    writeStorageBatch(original, writes, attempted);
   } catch {
     const unresolved = rollbackBackupRestore(original, writes, attempted);
     if (unresolved.length) {
@@ -2703,6 +2708,7 @@ weekTemplateSelect.addEventListener("change", () => {
     if (beforeWeekTemplate) {
       setWeekTextFields(beforeWeekTemplate.title, beforeWeekTemplate.description);
       renderWeekCategoryOptions(beforeWeekTemplate.category);
+      manualWeekColour = beforeWeekTemplate.manualColour;
       setWeekEventColour(beforeWeekTemplate.colour);
     }
     appliedWeekTemplate = null;
@@ -2719,7 +2725,7 @@ weekTemplateSelect.addEventListener("change", () => {
   }
   const template = weekTemplates[Number(weekTemplateSelect.value)];
   if (!template) return;
-  beforeWeekTemplate ??= { title: fields.title.value, description: fields.description.value, category: fields.category.value, colour: fields.colour.value };
+  beforeWeekTemplate ??= { title: fields.title.value, description: fields.description.value, category: fields.category.value, colour: fields.colour.value, manualColour: manualWeekColour };
   const category = weeklyTemplateCategory(template);
   const defaultColour = weeklyCategories.find((item) => item.id === category)?.defaultColour;
   const colour = /^#[\da-f]{6}$/i.test(template.colour || "") ? template.colour
@@ -2727,7 +2733,7 @@ weekTemplateSelect.addEventListener("change", () => {
   appliedWeekTemplate = { title: template.title, description: template.description ?? "", category, colour };
   setWeekTextFields(appliedWeekTemplate.title, appliedWeekTemplate.description);
   renderWeekCategoryOptions(category);
-  setWeekEventColour(colour);
+  if (!manualWeekColour) updateSuggestedWeekColour();
   appliedWeekTemplateValue = weekTemplateSelect.value;
   help.textContent = t`Шаблон заполнил название, категорию, цвет и описание.${typeof template.timeHint === "string" && /^\d{2}:\d{2}$/.test(template.timeHint) ? t` Обычное время: ${template.timeHint}.` : ""}${Number.isFinite(template.duration) && template.duration > 0 ? t` Обычная длительность: ${template.duration} мин.` : ""} Дата и время остались выбранными здесь.`;
   showEventStorageError(weekTemplateNotice);
@@ -2778,6 +2784,7 @@ function openWeekEventForm(eventToEdit = null, opener = addWeekEventButton, init
   pendingWeekDeletion = null;
   deleteWeekEventButton.hidden = !eventToEdit;
   weekEventForm.reset();
+  manualWeekColour = false;
   appliedWeekTemplate = null;
   beforeWeekTemplate = null;
   appliedWeekTemplateValue = "";
@@ -2824,6 +2831,10 @@ function openWeekEventForm(eventToEdit = null, opener = addWeekEventButton, init
   fields.start.value = formatWeekTime(eventToEdit?.start ?? initialSlot?.start ?? 1080);
   fields.end.value = formatWeekTime(eventToEdit?.end ?? initialSlot?.end ?? (1080 + weekTimeStep));
   setWeekEventColour(eventToEdit?.colour || weeklyColours[0][0]);
+  if (!eventToEdit) {
+    try { draftColourRules = readWeekColourRules().rules; }
+    catch (error) { draftColourRules = null; showEventStorageError(weekEventError, storageErrorMessage(error)); }
+  }
   openDialog(weekEventDialog, opener, fields.title);
 }
 
@@ -2884,7 +2895,7 @@ function validatePlanHeader(plan) {
   return "";
 }
 
-function reviewPlanRow(input, month, repeatedIds) {
+function reviewPlanRow(input, month, repeatedIds, rules) {
   const row = { input, status: "invalid", selected: false };
   if (typeof input?.sourceId !== "string" || !input.sourceId.trim()) {
     row.reason = t("Укажите непустой строковый sourceId.");
@@ -2910,7 +2921,7 @@ function reviewPlanRow(input, month, repeatedIds) {
     return row;
   }
   const record = {
-    ...(previous || { category: defaultWeekCategory(), colour: weeklyColours[0][0] }),
+    ...(previous || { category: defaultWeekCategory(), colour: rules.get(input.title) ?? weeklyColours[0][0] }),
     sourceId: input.sourceId, date: input.date, title: input.title, description: input.description ?? "",
     start: parseWeekTime(input.start, false, 1), end: parseWeekTime(input.end, true, 1),
   };
@@ -2940,7 +2951,7 @@ function reviewPlanRow(input, month, repeatedIds) {
   return row;
 }
 
-function reviewMonthlyPlan(plan) {
+function reviewMonthlyPlan(plan, rules) {
   const ids = new Set();
   const repeated = new Set();
   for (const input of plan.events) {
@@ -2949,7 +2960,7 @@ function reviewMonthlyPlan(plan) {
     if (ids.has(id)) repeated.add(id);
     ids.add(id);
   }
-  const rows = plan.events.map(input => reviewPlanRow(input, plan.month, repeated));
+  const rows = plan.events.map(input => reviewPlanRow(input, plan.month, repeated, rules));
   // Mark both sides of an overlap, independently of file order.
   const timed = rows.filter(row => row.record).sort((a, b) =>
     a.record.date.localeCompare(b.record.date) || a.record.start - b.record.start);
@@ -3032,7 +3043,7 @@ planFile.addEventListener("change", async () => {
     const error = validatePlanHeader(plan);
     if (error) throw new CalendarStorageError(error);
     checkPlanSnapshot(preview);
-    preview.rows = reviewMonthlyPlan(plan);
+    preview.rows = reviewMonthlyPlan(plan, readWeekColourRules().rules);
     planSummary.textContent = t`Месяц: ${plan.month}. Записей в файле: ${preview.rows.length}. Новые будут добавлены. Для замены отметьте изменённую запись.`;
     for (const row of preview.rows) planList.append(renderPlanRow(row));
     updatePlanConfirmation();
@@ -3049,7 +3060,13 @@ function checkPlanSnapshot(preview) {
 
 planConfirm.addEventListener("click", () => {
   if (activeDialog !== planDialog || !planPreview || planConfirm.disabled) return;
-  try { checkPlanSnapshot(planPreview); }
+  try {
+    checkPlanSnapshot(planPreview);
+    const rules = readWeekColourRules().rules;
+    for (const { selected, previous, record } of planPreview.rows) {
+      if (selected && !previous && record.colour !== (rules.get(record.title) ?? weeklyColours[0][0])) throw colourRulesChanged();
+    }
+  }
   catch (error) { showEventStorageError(planError, storageErrorMessage(error)); return; }
   const replacements = new Map();
   const additions = [];
@@ -3085,7 +3102,13 @@ function submitWeekEvent(event) {
   weekEventError.hidden = !error;
   if (error) return;
   const editedEvent = editingWeekEvent;
-  try { checkWeeklyCategories(); }
+  try {
+    checkWeeklyCategories();
+    if (!editedEvent && !manualWeekColour) {
+      const current = readWeekColourRules().rules;
+      if (!draftColourRules || current.get(record.title) !== draftColourRules.get(record.title)) throw colourRulesChanged();
+    }
+  }
   catch (error) { showEventStorageError(weekEventError, storageErrorMessage(error)); return; }
   const updatedEvent = editedEvent
     ? { ...editedEvent, ...record }
@@ -3148,14 +3171,15 @@ function renderWeekEvents() {
     if (!column) return;
     const card = document.createElement("button");
     card.type = "button";
-    card.setAttribute("aria-haspopup", "dialog");
+    if (!weekPainting) card.setAttribute("aria-haspopup", "dialog");
     card.className = "weekly-event";
     card.style.top = `${event.start / 1440 * 100}%`;
     card.style.height = `${(event.end - event.start) / 1440 * 100}%`;
     card.style.setProperty("--weekly-event-colour", event.colour);
     const time = `${formatWeekTime(event.start)}–${formatWeekTime(event.end)}`;
     const category = weekCategoryLabel(event.category);
-    card.setAttribute("aria-label", t`Редактировать: ${event.title}, ${formatDate(event.date)}, ${time}, ${category}${event.description ? ", " + event.description : ""}`);
+    card.setAttribute("aria-label", weekPainting ? t`Покрасить: ${event.title}, ${formatDate(event.date)}, ${time}`
+      : t`Редактировать: ${event.title}, ${formatDate(event.date)}, ${time}, ${category}${event.description ? ", " + event.description : ""}`);
     const content = document.createElement("span");
     content.className = "weekly-event-content";
     for (const [className, text] of [["weekly-event-time", time], ["weekly-event-name", event.title], ["weekly-event-note", event.description || category]]) {
@@ -3165,27 +3189,37 @@ function renderWeekEvents() {
       content.append(span);
     }
     card.append(content);
-    card.addEventListener("click", () => openWeekEventForm(event, card));
+    card.addEventListener("click", () => {
+      if (weekPainting) event = paintWeekCard(event, card);
+      else openWeekEventForm(event, card);
+    });
     weekEventElements.set(event, card);
     column.append(card);
   });
 }
 
-weeklyColours.forEach(([colour, name]) => {
+function weekColourButton(colour, name, selected, choose) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "weekly-colour";
   button.dataset.weekColour = colour;
   button.style.setProperty("--weekly-event-colour", colour);
   bindInterfaceAttribute(button, "aria-label", name);
-  button.setAttribute("aria-pressed", String(colour === weeklyColours[0][0]));
-  button.addEventListener("click", () => setWeekEventColour(colour));
-  weekEventForm.querySelector(".weekly-event-colours").append(button);
+  button.setAttribute("aria-pressed", String(colour === selected));
+  button.addEventListener("click", () => choose(colour));
+  return button;
+}
+
+weeklyColours.forEach(([colour, name]) => {
+  weekEventForm.querySelector(".weekly-event-colours").append(weekColourButton(colour, name, weeklyColours[0][0], chosen => {
+    manualWeekColour = true;
+    setWeekEventColour(chosen);
+  }));
 });
 addWeekEventButton.addEventListener("click", () => openWeekEventForm());
 weekDaysContainer.addEventListener("click", (event) => {
   // Only the empty timeline accepts creation; event text, headers and the scale do not.
-  if (!event.target.matches(".weekly-timeline") || event.button !== 0) return;
+  if (weekPainting || !event.target.matches(".weekly-timeline") || event.button !== 0) return;
   const date = event.target.closest(".weekly-day").dataset.date;
   if (!isCalendarDate(date) || !getSelectedWeek(displayedWeekDate).includes(date)) return;
   const bounds = event.target.getBoundingClientRect();
@@ -3338,6 +3372,7 @@ function openSelectedWeek(key, opener) {
 function returnToYear() {
   if (!yearlyReturnContext || weekView.hidden) return;
   const context = yearlyReturnContext;
+  setWeekPainting(false);
   weekView.hidden = true;
   weekView.inert = true;
   app.hidden = false;

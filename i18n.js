@@ -1,5 +1,21 @@
 // Russian source messages are the stable lookup keys. Only interface copy belongs here.
 const germanMessages = {
+  "Заливка карточек": "Farbe zuweisen",
+  "Покрасить: {0}, {1}, {2}": "Farbe zuweisen: {0}, {1}, {2}",
+  "Ещё события «{0}»…": "Weitere Termine „{0}“…",
+  "За выбранный месяц": "Im ausgewählten Monat",
+  "С выбранной даты и дальше": "Ab dem ausgewählten Datum",
+  "Период": "Zeitraum",
+  "С {0} включительно, без конечной даты": "Ab {0} einschließlich, ohne Enddatum",
+  "{0}. {1}. Изменится карточек: {2}.": "{0}. {1}. Betroffene Terminkarten: {2}.",
+  "Запомнить этот цвет для новых событий «{0}»": "Diese Farbe für neue Termine „{0}“ merken",
+  "Заливка применена: «{0}».": "Farbe für „{0}“ übernommen.",
+  "Не удалось прочитать правила цветов. Проверьте настройки календаря.": "Die Farbregeln konnten nicht gelesen werden. Prüfe die Kalendereinstellungen.",
+  "Правило цвета изменилось. Закройте окно и откройте его снова.": "Die Farbregel hat sich geändert. Schließe den Dialog und öffne ihn erneut.",
+  "Недельные события или настройки изменились. Перезагрузите страницу и проверьте цвета.": "Wochentermine oder Einstellungen wurden geändert. Lade die Seite neu und prüfe die Farben.",
+  "Не удалось сохранить заливку. Проверьте доступ к хранилищу и повторите попытку.": "Die Farbe konnte nicht gespeichert werden. Prüfe den Speicherzugriff und versuche es erneut.",
+  "Перезагрузите страницу и проверьте сохранённые цвета.": "Lade die Seite neu und prüfe die gespeicherten Farben.",
+  "Одна из карточек изменилась. Отмена остановлена, чтобы сохранить последующие изменения.": "Eine betroffene Karte hat sich geändert. Ihre späteren Änderungen bleiben erhalten.",
   "Импорт плана": "Plan importieren",
   "Применить": "Übernehmen",
   "Применить ({0})": "Übernehmen ({0})",
@@ -445,6 +461,7 @@ const interfaceMessages = {
   "de-DE": germanMessages,
 };
 const defaultInterfaceLanguage = "de-DE";
+interfaceMessages["ru-RU"]["Заливка карточек"] = "Заливка";
 let interfaceLanguage = defaultInterfaceLanguage;
 
 function savedLanguage(settings) {

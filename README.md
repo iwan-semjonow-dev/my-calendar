@@ -7,7 +7,7 @@ A yearly event records what happens on a date. A weekly event reserves a start a
 ## Run locally
 
 1. Clone the repository, or download and extract its ZIP archive.
-2. From the project folder, open `index.html` in a modern browser. Keep `styles.css`, `i18n.js` and `script.js` beside it. No installation, build step, or server is required.
+2. From the project folder, open `index.html` in a modern browser. Keep the JavaScript files and `styles.css` beside it. No installation, build step, or server is required.
 3. The interface starts in German. In either calendar, open **Einstellungen → Sprache** / **Настройки → Язык интерфейса**, choose **Deutsch** or **Русский**, and save. Both views switch immediately and remember your choice. Your entries and custom category names keep their original text.
 
 Direct-file (`file://`) storage varies by browser. Save a test event and reload before relying on it. If you later serve the same files over HTTP, the calendar saved under the file address may be unavailable there. To carry your data across, [create a backup](#create-a-backup) at the original address and [restore it](#restore-a-backup) at the new one. Use a separate browser profile and artificial records for testing.
@@ -87,13 +87,21 @@ Copy the [December 2026 example](examples/monthly-plan-2026-12.json) to prepare 
 | `start`, `end` | Berlin wall-clock times on that date, written as `HH:MM`. The end must be later on the same day. Only the end can be `24:00`. Times retain minute precision in every browser time zone and at either grid step. |
 | `title`, `description` | Plain text in the original language. A nonblank, single-line title is required (up to 60 characters for a new event). The optional description can span several lines (up to 240 characters) and defaults to an empty string. |
 
-New entries use the same initial category and blue colour as the event form. Reimporting an unchanged lesson skips it. An existing manual event with the same date, start, end and title is also left untouched. An accepted replacement keeps the event's internal ID, colour, category and additional fields. Omitting a lesson from a file leaves its saved event in place.
+New entries use the initial category from the event form and the saved colour for their exact title, or blue if there is no matching rule. Reimporting an unchanged lesson skips it. An existing manual event with the same date, start, end and title is also left untouched. An accepted replacement keeps the event's internal ID, colour, category and additional fields. Omitting a lesson from a file leaves its saved event in place.
 
 Intervals may touch. Overlapping entries within a file are flagged on both sides. A move is checked against the saved calendar, excluding only the event being moved. If another event still occupies the destination, free the slot and review the file again.
 
+### Colour weekly event cards
+
+Turn on **Farbe zuweisen** / **Заливка**, choose a swatch and click the cards you want to colour. The tool stays on until you press it again or press Escape. You can also focus a card and press Enter or Space.
+
+After colouring a card, choose **Weitere Termine …** / **Ещё события …** to preview matches for its exact title. Choose the entire month of the clicked card or all saved dates from that day onward. The count excludes cards already in the selected colour. Confirm to apply. **Rückgängig** / **Отменить** restores each affected card's previous colour and any rule changed by the last batch, while the page remains open.
+
+Tick the optional checkbox to remember that colour for future events with the same title, even when the preview count is zero. New imports and new manually entered titles use the rule. Choosing a swatch in the event form overrides the suggestion. Editing a saved event or accepting a revised import with the same source ID keeps its actual colour.
+
 ### Choose categories and reuse templates
 
-Choose **Категория** and **Цвет** independently. The initial categories are **Учёба**, **Работа**, **Проект**, **Личное**, and **Финансы**. New events start in blue with **Учёба** selected, falling back to the first available category or **Без категории**.
+Choose **Категория** and **Цвет** independently. The initial categories are **Учёба**, **Работа**, **Проект**, **Личное**, and **Финансы**. New events default to blue unless a title rule applies. They start with **Учёба** selected, falling back to the first available category or **Без категории**.
 
 Open **Категории** to add a name with **Добавить** (up to 32 characters, unique regardless of case). Confirming **Удалить категорию** moves its events to **Без категории** and preserves their colours and other details. Editing unrelated fields also preserves older events' missing or unknown categories and saved colours.
 
@@ -121,7 +129,7 @@ Short cards show less text to fit their duration. Open the card for full details
 | Scheduled thoughts and their source identity | localStorage | Retained after a successful save |
 | Day fills and outlines | localStorage | Retained after a successful save |
 | Yearly event templates | localStorage | Retained after a successful save |
-| Shared settings (language, yearly scale, first weekday, time step, main range, weekly background) | localStorage | Retained after a successful save |
+| Shared settings (language, yearly scale, first weekday, time step, main range, weekly background, weekly title colour rules) | localStorage | Retained after a successful save |
 | Weekly events, categories, and weekly templates | localStorage | Retained after a successful save |
 | Filter selection | In memory | Reset |
 | Displayed year | In memory | Current system year opens again |
@@ -188,6 +196,7 @@ The app uses HTML5, CSS3, JavaScript, and the Web Storage API (`localStorage`).
 | `index.html` | Page structure and dialogs |
 | `styles.css` | Layout and visual styles |
 | `script.js` | Calendar rendering and interactions |
+| `weekly-paint.js` | Weekly card colours, title rules and undo |
 | `i18n.js` | Russian and German interface messages |
 
 ## Project direction
