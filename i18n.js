@@ -1,5 +1,6 @@
 // Russian source messages are the stable lookup keys. Only interface copy belongs here.
 const germanMessages = {
+  "Сейчас": "Jetzt",
   "Заливка карточек": "Farbe zuweisen",
   "Покрасить: {0}, {1}, {2}": "Farbe zuweisen: {0}, {1}, {2}",
   "Ещё события «{0}»…": "Weitere Termine „{0}“…",

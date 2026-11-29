@@ -1628,8 +1628,7 @@ function submitTemplate(event) {
   showTemplateLibrary(id, t("Шаблон сохранён."), false);
 }
 
-function localTodayKey() {
-  const now = new Date();
+function localTodayKey(now = new Date()) {
   return getDateKey(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
@@ -3164,6 +3163,42 @@ function confirmWeekDeletion() {
 deleteWeekEventButton.addEventListener("click", requestWeekDeletion);
 document.querySelector("#confirm-week-delete").addEventListener("click", confirmWeekDeletion);
 
+let weekClockTimer;
+
+function updateCurrentWeekEvents() {
+  clearTimeout(weekClockTimer);
+  if (weekView.hidden || document.hidden) return;
+
+  const now = new Date();
+  const date = localTodayKey(now);
+  const minute = now.getHours() * 60 + now.getMinutes();
+  // Each displayed interval starts and ends on a local minute boundary.
+  weekClockTimer = setTimeout(updateCurrentWeekEvents, 60000 - now.getTime() % 60000);
+  for (const column of weekDaysContainer.querySelectorAll(".weekly-day")) {
+    for (const card of column.querySelectorAll(".weekly-event")) {
+      const current = column.dataset.date === date && minute >= Number(card.dataset.start) && minute < Number(card.dataset.end);
+      if (current === card.hasAttribute("aria-current")) continue;
+      if (current) {
+        card.setAttribute("aria-current", "time");
+        card.setAttribute("aria-description", t("Сейчас"));
+        const badge = document.createElement("span");
+        badge.className = "weekly-event-now";
+        badge.setAttribute("aria-hidden", "true");
+        badge.textContent = t("Сейчас");
+        card.querySelector(".weekly-event-time").prepend(badge);
+      } else {
+        card.removeAttribute("aria-current");
+        card.removeAttribute("aria-description");
+        card.querySelector(".weekly-event-now").remove();
+      }
+    }
+  }
+}
+
+document.addEventListener("visibilitychange", updateCurrentWeekEvents);
+window.addEventListener("pageshow", updateCurrentWeekEvents);
+window.addEventListener("focus", updateCurrentWeekEvents);
+
 function renderWeekEvents() {
   weekDaysContainer.querySelectorAll(".weekly-event").forEach((element) => element.remove());
   weeklyEvents.forEach((event) => {
@@ -3173,6 +3208,8 @@ function renderWeekEvents() {
     card.type = "button";
     if (!weekPainting) card.setAttribute("aria-haspopup", "dialog");
     card.className = "weekly-event";
+    card.dataset.start = event.start;
+    card.dataset.end = event.end;
     card.style.top = `${event.start / 1440 * 100}%`;
     card.style.height = `${(event.end - event.start) / 1440 * 100}%`;
     card.style.setProperty("--weekly-event-colour", event.colour);
@@ -3196,6 +3233,7 @@ function renderWeekEvents() {
     weekEventElements.set(event, card);
     column.append(card);
   });
+  updateCurrentWeekEvents();
 }
 
 function weekColourButton(colour, name, selected, choose) {
@@ -3356,11 +3394,11 @@ function openSelectedWeek(key, opener) {
   endThoughtDrag();
   const [year, month, day] = key.split("-").map(Number);
   preferredWeekday = createLocalDate(year, month - 1, day).getDay();
-  renderSelectedWeek(key, dates);
   app.hidden = true;
   app.inert = true;
   weekView.hidden = false;
   weekView.inert = false;
+  renderSelectedWeek(key, dates);
   weekView.scrollTop = 0;
   document.body.classList.add("viewing-week");
   window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -3374,6 +3412,7 @@ function returnToYear() {
   const context = yearlyReturnContext;
   setWeekPainting(false);
   weekView.hidden = true;
+  clearTimeout(weekClockTimer);
   weekView.inert = true;
   app.hidden = false;
   app.inert = false;
