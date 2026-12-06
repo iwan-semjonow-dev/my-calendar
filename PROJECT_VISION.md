@@ -20,7 +20,7 @@ The yearly calendar opens first, with all twelve months arranged in vertical col
 
 ### 3. History
 
-The history strip below the yearly calendar holds snapshots that users save from individual events. A snapshot keeps its contents even if the original event changes or is deleted.
+The history strip below the yearly calendar holds entries that users save from individual events. A linked entry follows saved edits and moves, and keeps its last details after the event is deleted. Older entries without a source link remain independent.
 
 ### 4. Weekly Calendar
 

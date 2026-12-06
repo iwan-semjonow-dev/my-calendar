@@ -696,7 +696,14 @@ h1 {
 .history-scroll::-webkit-scrollbar-thumb { border: 2px solid #fff; border-radius: 999px; background: #b7c0cc; }
 .timeline { display: flex; width: max-content; align-items: center; padding: 2px 2px 8px; }
 .history-card { position: relative; display: flex; width: 188px; min-height: 57px; flex: 0 0 188px; align-items: center; padding: 9px 32px 9px 9px; border: 1px solid #e3e7ec; border-radius: 7px; background: #fff; overflow-wrap: anywhere; }
-.history-card > div { min-width: 0; }
+.history-open { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.history-open::after { position: absolute; inset: 0; border-radius: 7px; content: ""; }
+.history-open:focus-visible::after { outline: 2px solid #315be9; outline-offset: -2px; }
+.history-open span { display: block; }
+.history-detail { display: flex; flex-direction: column; }
+.history-detail .day-dialog-header { min-height: 0; flex-shrink: 0; }
+#history-detail-title { max-height: 18vh; overflow-y: auto; white-space: pre-wrap; }
+#history-detail-description { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }
 .history-title { margin: 0; font-size: 11px; font-weight: 600; line-height: 1.2; }
 .history-date { margin: 3px 0 0; color: #6f7785; font-size: 10px; letter-spacing: 0; }
 .history-delete { position: absolute; top: 7px; right: 7px; display: grid; width: 19px; height: 19px; place-items: center; padding: 0; color: #a84955; border: 1px solid #efc7cc; border-radius: 5px; background: #fffafb; font-weight: 600; cursor: pointer; }

@@ -186,7 +186,7 @@ let dayListScrollTop = 0;
 let selectedEvent = null;
 let editingEvent = null;
 let pendingDeletion = null;
-const historyRecords = [];
+let historyRecords = [];
 const historyTimeline = document.querySelector("#history-timeline");
 const historyScroll = document.querySelector("#history-scroll");
 const historyDeleteDialog = document.querySelector("#history-delete-dialog");
@@ -199,7 +199,7 @@ let historyStorageSnapshot = null;
 let legacyHistorySnapshot = null;
 let historyUsesLegacy = false;
 let historyStorageBlocked = false;
-let pendingHistoryRecord = null;
+const historyDetailDialog = document.querySelector("#history-detail-dialog");
 const settingsStorageKey = "my-calendar-settings-v1";
 const yearScales = ["compact", "standard", "large"];
 const settingsDialog = document.querySelector("#year-settings");
@@ -552,7 +552,7 @@ function loadYearEvents() {
   }
 }
 
-function saveYearEvents(nextEvents, errorElement) {
+function saveYearEvents(nextEvents, errorElement, historyChanges) {
   if (restoreNeedsReload) return false;
   if (eventStorageBlocked) {
     showEventStorageError(errorElement, eventLoadError.textContent);
@@ -564,7 +564,10 @@ function saveYearEvents(nextEvents, errorElement) {
       return false;
     }
     const serialized = serializeYearEvents(nextEvents);
-    localStorage.setItem(eventStorageKey, serialized);
+    if (historyChanges?.size) {
+      if (!saveHistory(historyWithChanges(historyChanges), errorElement,
+        { key: eventStorageKey, before: eventStorageSnapshot, after: serialized })) return false;
+    } else localStorage.setItem(eventStorageKey, serialized);
     eventStorageSnapshot = serialized;
   } catch {
     showEventStorageError(errorElement, t("Не удалось сохранить события. Операция не выполнена: текущие события и несохранённый ввод не изменены. Проверьте доступ к хранилищу и повторите попытку или отмените действие."));
@@ -838,7 +841,7 @@ async function prepareBackupRestore() {
     const weeklySummary = backup.version === 1
       ? t("Годовая копия версии 1. Недельные события, категории и шаблоны останутся без изменений.")
       : t`Будут заменены недельные события за все годы (${backup.weeklyEvents.length}), категории (${backup.weeklyCategories?.length ?? t("встроенный список")}) и недельные шаблоны (${backup.weeklyTemplates.length}).`;
-    document.querySelector("#backup-restore-summary").textContent = t`Файл: ${file.name}\nГодовые данные за все годы и общие настройки будут заменены. Записи не объединяются.\nГодовой календарь: ${eventCount(count)}; мысли: ${backup.thoughts.length}; размещения мыслей: ${backup.thoughtPlacements.length}; годовые шаблоны: ${backup.templates.length}; снимки истории: ${backup.history.length}; даты с отметками: ${Object.keys(backup.dayMarks).length}.\n${weeklySummary}\nПосле восстановления страница перезагрузится.`;
+    document.querySelector("#backup-restore-summary").textContent = t`Файл: ${file.name}\nГодовые данные за все годы и общие настройки будут заменены. Записи не объединяются.\nГодовой календарь: ${eventCount(count)}; мысли: ${backup.thoughts.length}; размещения мыслей: ${backup.thoughtPlacements.length}; годовые шаблоны: ${backup.templates.length}; записи истории: ${backup.history.length}; даты с отметками: ${Object.keys(backup.dayMarks).length}.\n${weeklySummary}\nПосле восстановления страница перезагрузится.`;
     showEventStorageError(restoreError);
     restoreConfirm.disabled = false;
     openDialog(restoreDialog, null, document.querySelector("#cancel-backup-restore"));
@@ -966,25 +969,62 @@ function loadHistory() {
   renderHistory();
 }
 
-function saveHistory(nextRecords, errorElement) {
+function eventHistoryId(event) {
+  if (placedEvents.has(event)) return `placement:${placedEvents.get(event)}`;
+  return storedEventRecords.get(event)?.slice(3).find(field => typeof field?.historyEventId === "string" && field.historyEventId.startsWith("event:"))?.historyEventId;
+}
+
+function historyFields(event, date) {
+  return { date, title: event.title, colour: event.colour, description: event.description };
+}
+
+function historyWithChanges(changes) {
+  if (!historyRecords.some(record => changes.has(record.sourceEventId))) return historyRecords;
+  return historyRecords.map(record => changes.has(record.sourceEventId)
+    ? { ...record, ...changes.get(record.sourceEventId) } : record);
+}
+
+function saveHistory(nextRecords, errorElement, source = null) {
   if (restoreNeedsReload) return false;
   if (historyStorageBlocked) {
     showEventStorageError(errorElement, historyLoadError.textContent);
     return false;
   }
+  const original = new Map([[historyStorageKey, historyStorageSnapshot]]);
+  if (historyUsesLegacy) original.set(legacyHistoryStorageKey, legacyHistorySnapshot);
+  const writes = new Map();
+  if (source) {
+    original.set(source.key, source.before);
+    writes.set(source.key, source.after);
+  }
+  if (nextRecords !== historyRecords) writes.set(historyStorageKey, JSON.stringify(nextRecords));
+  const attempted = [];
   try {
-    if (localStorage.getItem(historyStorageKey) !== historyStorageSnapshot
-      || (historyUsesLegacy && localStorage.getItem(legacyHistoryStorageKey) !== legacyHistorySnapshot)) {
-      showEventStorageError(errorElement, t("История изменилась после загрузки страницы, возможно в другой вкладке. Запись остановлена, чужие изменения сохранены. Обновите страницу перед повторной попыткой; сначала сохраните несохранённый ввод."));
+    if (!restoreStorageMatches(original)) {
+      showEventStorageError(errorElement, t("Данные изменились в другой вкладке. Перезагрузите страницу перед повторной попыткой."));
       return false;
     }
-    const serialized = JSON.stringify(nextRecords);
-    localStorage.setItem(historyStorageKey, serialized);
-    historyStorageSnapshot = serialized;
-    historyUsesLegacy = false;
+    writeStorageBatch(original, writes, attempted);
   } catch {
-    showEventStorageError(errorElement, t("Не удалось сохранить историю. Добавление или удаление не выполнено. Проверьте доступ к хранилищу и повторите попытку или отмените действие."));
+    let message = t("Не удалось сохранить изменения. Проверьте доступ к хранилищу и повторите попытку.");
+    if (attempted.length && rollbackBackupRestore(original, writes, attempted).length) {
+      historyStorageBlocked = true;
+      message = t("Сохранение прервано. Не удалось подтвердить исходные данные события и истории. Перезагрузите страницу и проверьте обе записи.");
+      showEventStorageError(historyLoadError, message);
+      if (source?.key === eventStorageKey) {
+        eventStorageBlocked = true;
+        showEventStorageError(eventLoadError, message);
+      }
+      if (source?.key === placementStorageKey) placementStorageBlocked = true;
+    }
+    showEventStorageError(errorElement, message);
     return false;
+  }
+  if (writes.has(historyStorageKey)) {
+    historyStorageSnapshot = writes.get(historyStorageKey);
+    historyUsesLegacy = false;
+    historyRecords = nextRecords;
+    renderHistory();
   }
   showEventStorageError(errorElement);
   return true;
@@ -993,11 +1033,20 @@ function saveHistory(nextRecords, errorElement) {
 function createHistoryCard(record) {
   const card = document.createElement("article");
   card.className = "history-card";
-  const copy = document.createElement("div");
-  const title = document.createElement("p");
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "history-open";
+  copy.setAttribute("aria-haspopup", "dialog");
+  copy.addEventListener("click", () => {
+    document.querySelector("#history-detail-title").textContent = historyTitle(record);
+    document.querySelector("#history-detail-date").textContent = formatDate(record.date);
+    document.querySelector("#history-detail-description").textContent = record.description || t("Без описания");
+    openDialog(historyDetailDialog, copy, historyDetailDialog.querySelector("[data-close-dialog]"));
+  });
+  const title = document.createElement("span");
   title.className = "history-title";
   title.textContent = historyTitle(record);
-  const date = document.createElement("p");
+  const date = document.createElement("span");
   date.className = "history-date";
   date.textContent = formatDate(record.date);
   copy.append(title, date);
@@ -1029,16 +1078,36 @@ function renderHistory() {
 
 function addEventHistory() {
   if (!selectedEvent || pendingDeletion || activeDialog !== cardDialog) return;
-  const { title, colour, description } = selectedEvent.event;
-  if (!pendingHistoryRecord) {
-    pendingHistoryRecord = { id: `history-${crypto.randomUUID()}`, date: selectedEvent.key, title, colour, description };
+  const { event, key } = selectedEvent;
+  const placed = placedEvents.has(event);
+  if (placed ? placementStorageBlocked : eventStorageBlocked) {
+    showEventStorageError(templateNotice, t("Хранилище повреждено или недоступно. Восстановите данные и перезагрузите страницу."));
+    return;
   }
-  if (!saveHistory([...historyRecords, pendingHistoryRecord], templateNotice)) return;
-  historyRecords.push(pendingHistoryRecord);
-  pendingHistoryRecord = null;
-  renderHistory();
-  templateNotice.textContent = t("Снимок события добавлен в историю. Исходное событие осталось без изменений.");
-  templateNotice.hidden = false;
+  const existingId = eventHistoryId(event);
+  const sourceEventId = existingId || `event:${crypto.randomUUID()}`;
+  const alreadyAdded = historyRecords.some(record => record.sourceEventId === sourceEventId);
+  let tuple;
+  const source = placed
+    ? { key: placementStorageKey, before: placementStorageSnapshot, after: placementStorageSnapshot }
+    : { key: eventStorageKey, before: eventStorageSnapshot, after: eventStorageSnapshot };
+  if (!existingId) {
+    // Assign identity on demand, leaving all original tuple fields in place.
+    tuple = [...(storedEventRecords.get(event) || [event.title, event.colour])];
+    tuple[2] = event.description;
+    tuple.push({ historyEventId: sourceEventId });
+    const linked = { ...event };
+    storedEventRecords.set(linked, tuple);
+    source.after = serializeYearEvents({ ...events, [key]: events[key].map(item => item === event ? linked : item) });
+  }
+  const next = alreadyAdded ? historyRecords : [...historyRecords,
+    { id: `history-${crypto.randomUUID()}`, sourceEventId, ...historyFields(event, key) }];
+  if (!saveHistory(next, templateNotice, source)) return;
+  if (tuple) {
+    storedEventRecords.set(event, tuple);
+    eventStorageSnapshot = source.after;
+  }
+  showEventStorageError(templateNotice, alreadyAdded ? t("Событие уже в истории.") : t("Событие добавлено в историю."));
 }
 
 function openHistoryDelete(button) {
@@ -1046,7 +1115,7 @@ function openHistoryDelete(button) {
   if (!record) return;
   historyEntryToDelete = record.id;
   showEventStorageError(historyDeleteError);
-  document.querySelector("#history-delete-copy").textContent = t`Удалить «${historyTitle(record)}» (${formatDate(record.date)})? Будет удалён только этот снимок. Исходное событие останется без изменений.`;
+  document.querySelector("#history-delete-copy").textContent = t`Удалить «${historyTitle(record)}» (${formatDate(record.date)})? Будет удалена только запись истории.`;
   openDialog(historyDeleteDialog, button, document.querySelector("#cancel-history-delete"));
 }
 
@@ -1054,12 +1123,10 @@ function confirmHistoryDeletion() {
   if (activeDialog !== historyDeleteDialog || !historyEntryToDelete) return;
   const index = historyRecords.findIndex((item) => item.id === historyEntryToDelete);
   if (index < 0) return;
-  if (!saveHistory(historyRecords.filter((_, position) => position !== index), historyDeleteError)) return;
   const buttons = [...historyTimeline.querySelectorAll(".history-delete")];
   const position = buttons.findIndex((button) => button.dataset.historyId === historyEntryToDelete);
   const nextId = (buttons[position + 1] || buttons[position - 1])?.dataset.historyId;
-  historyRecords.splice(index, 1);
-  renderHistory();
+  if (!saveHistory(historyRecords.filter((_, position) => position !== index), historyDeleteError)) return;
   dialogOpener = [...historyTimeline.querySelectorAll(".history-delete")]
     .find((button) => button.dataset.historyId === nextId) || historyScroll;
   closeDialog();
@@ -1136,12 +1203,15 @@ function checkThoughtStorage() {
   }
 }
 
-function saveThoughtPlacements(nextPlacements, errorElement) {
+function saveThoughtPlacements(nextPlacements, errorElement, historyChanges) {
   if (restoreNeedsReload) return false;
   try {
     checkThoughtStorage();
     const serialized = JSON.stringify(nextPlacements);
-    localStorage.setItem(placementStorageKey, serialized);
+    if (historyChanges) {
+      if (!saveHistory(historyWithChanges(historyChanges), errorElement,
+        { key: placementStorageKey, before: placementStorageSnapshot, after: serialized })) return false;
+    } else localStorage.setItem(placementStorageKey, serialized);
     placementStorageSnapshot = serialized;
     thoughtPlacements = nextPlacements;
     showThoughtError(errorElement, "");
@@ -1169,7 +1239,8 @@ function savePlacedEvent(event, changes, errorElement) {
       ? { ...item, date: changes.date ?? item.date, title: changes.title, colour: changes.colour.slice("thought-".length), type: changes.colour, description: changes.description }
       : item)
     : thoughtPlacements.filter((item) => item.id !== id);
-  return saveThoughtPlacements(next, errorElement);
+  const historyChanges = changes && new Map([[eventHistoryId(event), historyFields(changes, changes.date)]]);
+  return saveThoughtPlacements(next, errorElement, historyChanges);
 }
 
 function clearCalendarDropTarget() {
@@ -1752,14 +1823,17 @@ function applyTemplateUpdate() {
   const { selected } = pendingTemplateUpdate;
   const targets = pendingTemplateUpdate.items.filter(({ item }) => selected.has(item));
   if (!targets.length) return;
+  const historyChanges = new Map();
   const nextEvents = Object.fromEntries(Object.entries(events).map(([date, items]) => [date, items.map((item) => {
     if (!selected.has(item)) return item;
     const updated = { ...item, title: template.title, colour: template.type, description: template.description };
     storedEventRecords.set(updated, structuredClone(storedEventRecords.get(item)));
+    const sourceId = eventHistoryId(item);
+    if (sourceId) historyChanges.set(sourceId, historyFields(updated, date));
     return updated;
   })]));
-  if (!saveYearEvents(nextEvents, templateFutureError)) {
-    templateFutureError.textContent = t`Шаблон уже сохранён; события не обновлены. ${templateFutureError.textContent}`;
+  if (!saveYearEvents(nextEvents, templateFutureError, historyChanges)) {
+    templateFutureError.textContent = t`Шаблон уже сохранён. ${templateFutureError.textContent}`;
     return;
   }
   Object.assign(events, nextEvents);
@@ -1829,7 +1903,7 @@ function copyEventRecord(event) {
   // top-level record identities or thought ownership in metadata objects.
   for (const metadata of record.slice(3)) {
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
-    for (const key of ["id", "eventId", "placementId", "thoughtId", "sourceThought"]) delete metadata[key];
+    for (const key of ["id", "eventId", "historyEventId", "placementId", "thoughtId", "sourceThought"]) delete metadata[key];
   }
   return record;
 }
@@ -3603,7 +3677,6 @@ function closeDialog() {
   editingEvent = null;
   pendingDeletion = null;
   historyEntryToDelete = null;
-  pendingHistoryRecord = null;
   activeThoughtId = null;
   pendingThought = null;
   pendingDayErase = null;
@@ -3652,7 +3725,6 @@ function openCreationForm(key, opener = null, fromList = false) {
 }
 
 function openEventCard(key, index, opener = null, fromList = false) {
-  pendingHistoryRecord = null;
   const event = events[key][index];
   selectedEvent = { key, event, fromList };
   returnThoughtButton.hidden = !placedEvents.has(event);
@@ -3851,7 +3923,11 @@ function submitEvent(event) {
   }
   if (placedEvents.has(editingEvent)) {
     if (!savePlacedEvent(editingEvent, { ...changes, date: targetDate }, eventSaveError)) return;
-  } else if (!saveYearEvents(nextEvents, eventSaveError)) return;
+  } else {
+    const sourceId = editingEvent && eventHistoryId(editingEvent);
+    const historyChanges = sourceId && new Map([[sourceId, historyFields(changes, targetDate)]]);
+    if (!saveYearEvents(nextEvents, eventSaveError, historyChanges)) return;
+  }
   if (editingEvent) {
     Object.assign(editingEvent, changes);
     if (moved) {
@@ -4277,7 +4353,7 @@ backupFile.addEventListener("change", prepareBackupRestore);
 restoreConfirm.addEventListener("click", confirmBackupRestore);
 document.querySelector("#reload-after-restore").addEventListener("click", () => window.location.reload());
 
-for (const dialog of [creationDialog, cardDialog, listDialog, filtersDialog, thoughtDialog, thoughtDeleteDialog, historyDeleteDialog, settingsDialog, dayEraseDialog, templatesDialog, templateDialog, templateDeleteDialog, templateFutureDialog, restoreDialog, weekEventDialog, weekDeleteDialog, weekSettingsDialog, categoryDialog, categoryDeleteDialog, planDialog]) {
+for (const dialog of [creationDialog, cardDialog, listDialog, filtersDialog, thoughtDialog, thoughtDeleteDialog, historyDetailDialog, historyDeleteDialog, settingsDialog, dayEraseDialog, templatesDialog, templateDialog, templateDeleteDialog, templateFutureDialog, restoreDialog, weekEventDialog, weekDeleteDialog, weekSettingsDialog, categoryDialog, categoryDeleteDialog, planDialog]) {
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog || event.target.closest("[data-close-dialog]")) dismissDialog();
     else if (event.target.closest("[data-back-to-list]")) returnToDayList();

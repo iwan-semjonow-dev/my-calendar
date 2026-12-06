@@ -40,7 +40,7 @@ A shared 16-colour palette is available for thoughts, events, templates, and day
 
 Hover over or tab to the floating **Heute** / **Сегодня** button to reveal the day tools. Choose the fill on the left, the outline below, or the eraser above. The swatch on the right opens the palette. The circle shows the active tool when you move back to the calendar. Click the centre to go to today, or drag it to move the helper. Its position is remembered in this browser. On a touchscreen, tap once to expand and tap the centre again to go to today.
 
-Day fills and hand-drawn rounded outlines are independent layers and can coexist on a date without changing its events. The eraser removes a chosen fill, outline, all events on that date, or all these layers together. Any operation that removes events requires confirmation. Erasing a scheduled thought deletes it rather than returning it to the thought strip; history snapshots and templates are unaffected. Press Escape or click the active tool again to leave marking mode.
+Day fills and hand-drawn rounded outlines are independent layers and can coexist on a date without changing its events. The eraser removes a chosen fill, outline, all events on that date, or all these layers together. Any operation that removes events requires confirmation. Erasing a scheduled thought deletes it rather than returning it to the thought strip; history entries and templates are unaffected. Press Escape or click the active tool again to leave marking mode.
 
 ### Thoughts and scheduling
 
@@ -56,9 +56,11 @@ Place a saved template on several dates by selecting days directly in the calend
 
 A template link does not automatically update events. After saving changes to an existing template, review its linked events strictly after today's local date, across all saved years, and choose which to update. Candidates start selected; individual checkboxes, Select all, and Clear selection control the selection. Confirmation replaces only the selected events' title, colour, and description, including manual edits to those fields. Dates, order, and unselected events stay unchanged. Today and past dates are excluded. Declining the update leaves the saved template in place without changing events; if the event update fails, it can be retried without saving the template again.
 
-### Independent history
+### Event history
 
-Manually add an event to the chronological history strip as an independent snapshot of its date, title, colour, and description. Editing, moving, or deleting the original event, or applying template changes to it, does not alter the snapshot. Deleting a snapshot requires confirmation and does not delete the source event.
+Choose **Добавить в историю** / **Zur Chronik hinzufügen** on a yearly event to add it to the chronological history strip. Click a history card, or focus it and press Enter or Space, to read its date, title and full description. Its separate delete button removes the history entry after confirmation.
+
+A linked entry follows saved edits, date changes and confirmed template updates. Adding the same event again keeps one entry. If the source is deleted, the entry retains its last saved details. Older entries without a source ID remain readable on their own, even if a calendar event has the same date and title. Calendar backups preserve the links and the saved details.
 
 ## Weekly planning
 
@@ -124,7 +126,7 @@ Short cards show less text to fit their duration. Open the card for full details
 | Data | Storage | After a page reload |
 |---|---|---|
 | Yearly events, including template links | localStorage | Retained after a successful save |
-| History snapshots | localStorage | Retained after a successful save |
+| History entries | localStorage | Retained after a successful save |
 | Undated thoughts and their order | localStorage | Retained after a successful save |
 | Scheduled thoughts and their source identity | localStorage | Retained after a successful save |
 | Day fills and outlines | localStorage | Retained after a successful save |
@@ -152,7 +154,7 @@ The app reports storage errors and blocks conflicting writes when saved records 
 
 The suggested filename is `my-calendar-backup-YYYY-MM-DD.json`, using the export date in UTC. Your browser may adjust the name if a file with that name already exists.
 
-Export reads the latest saved data for all years and weeks. It includes yearly events and template links, undated and scheduled thoughts, yearly templates, independent history snapshots, day fills and outlines, and the separate weekly events, categories, and templates. The shared `settings` object includes the weekly grid preferences and background. Drafts, temporary selections, and an unsaved scale preview are excluded. Export does not change the stored calendar.
+Export reads the latest saved data for all years and weeks. It includes yearly events and template links, undated and scheduled thoughts, yearly templates, history entries, day fills and outlines, and the separate weekly events, categories, and templates. The shared `settings` object includes the weekly grid preferences and background. Drafts, temporary selections, and an unsaved scale preview are excluded. Export does not change the stored calendar.
 
 If a section cannot be read, contains unsupported or damaged data, or changes during collection, export reports an error and does not start a download. It does not silently substitute empty data to produce an incomplete backup.
 
