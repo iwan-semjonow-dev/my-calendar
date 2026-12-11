@@ -26,7 +26,7 @@ The history strip below the yearly calendar holds entries that users save from i
 
 The weekly grid holds events with a date, start time, and end time. It checks for overlapping intervals on the same date before saving.
 
-The two calendars have separate template libraries. The yearly view also supports independent day fills and outlines. Both calendars save locally and share a manual JSON backup. See the [README](README.md) for the current workflows and recovery limits.
+The two calendars have separate template libraries. The yearly view also supports independent day fills and outlines. Both calendars save locally and share a manual backup that includes yearly file attachments. See the [README](README.md) for the current workflows and recovery limits.
 
 ## Design Principles
 

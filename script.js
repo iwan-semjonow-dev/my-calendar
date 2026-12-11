@@ -381,6 +381,7 @@ function executeDayErase() {
   if (activeDialog !== dayEraseDialog || !pendingDayErase?.part) return;
   const operation = pendingDayErase;
   const { key, part, completed } = operation;
+  const removedFiles = (part === "events" || part === "all") && events[key]?.some(item => item.yearAttachments?.length);
   let step = t("проверка хранилищ");
   // Each successful write is committed to memory independently. Never roll back
   // over another tab. A retry derives only the remaining work from this state.
@@ -444,6 +445,7 @@ function executeDayErase() {
     dayEraseCancel.focus({ preventScroll: true });
     return;
   } finally {
+    if (removedFiles) yearFiles.cleanUnused();
     if (events[key]?.length === 0) delete events[key];
     refreshDate(key);
     applyDayMark(calendar.querySelector(`.calendar-cell[data-date="${key}"]`));
@@ -525,6 +527,8 @@ function parseYearEvents(raw) {
         || (record.length > 2 && typeof record[2] !== "string")
         || record[3] === "thought") throw new Error("Unsupported event record");
       const event = { title: record[0], colour: record[1], description: record[2] ?? "" };
+      const refs = yearFiles.tupleRefs(record);
+      if (refs !== undefined) event.yearAttachments = yearFiles.validate(refs);
       // Keep the original tuple, including opaque metadata beyond the visible fields.
       storedEventRecords.set(event, record);
       return event;
@@ -532,15 +536,17 @@ function parseYearEvents(raw) {
   }));
 }
 
+function yearlyTuple(event) {
+  const record = [...(storedEventRecords.get(event) || ["", "", ""])];
+  record[0] = event.title;
+  record[1] = event.colour;
+  if (record.length > 2 || event.description !== "" || event.yearAttachments) record[2] = event.description;
+  return yearFiles.withRefs(record, event.yearAttachments);
+}
+
 function serializeYearEvents(state) {
   return JSON.stringify(Object.fromEntries(Object.entries(state).map(([date, dayEvents]) => [date,
-    dayEvents.filter((event) => !placedEvents.has(event)).map((event) => {
-      const record = [...(storedEventRecords.get(event) || ["", "", ""])];
-      record[0] = event.title;
-      record[1] = event.colour;
-      if (record.length > 2 || event.description !== "") record[2] = event.description;
-      return record;
-    }),
+    dayEvents.filter(event => !placedEvents.has(event)).map(yearlyTuple),
   ])));
 }
 
@@ -727,18 +733,22 @@ function readCalendarBackup() {
       throw new CalendarStorageError(t("Данные изменились во время создания копии. Скачивание не начато; повторите попытку."));
     }
   }
-  return backup;
+  return { backup, snapshots };
 }
 
-function exportCalendarBackup() {
+async function exportCalendarBackup() {
   if (activeDialog !== settingsDialog) return;
   const error = document.querySelector("#backup-export-error");
   const status = document.querySelector("#backup-export-status");
   showEventStorageError(error);
   status.hidden = true;
-  let backup;
+  let backup, blob;
   try {
-    backup = readCalendarBackup();
+    const snapshot = readCalendarBackup();
+    backup = snapshot.backup;
+    blob = await yearFiles.pack(backup);
+    if (!restoreStorageMatches(snapshot.snapshots)) throw new CalendarStorageError(t("Данные изменились во время создания копии. Скачивание не начато; повторите попытку."));
+    if (activeDialog !== settingsDialog) return;
   } catch (cause) {
     showEventStorageError(error, cause instanceof CalendarStorageError ? cause.message : t("Не удалось прочитать хранилище. Копия не создана."));
     return;
@@ -746,13 +756,14 @@ function exportCalendarBackup() {
   let url;
   const link = document.createElement("a");
   try {
-    url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" }));
+    url = URL.createObjectURL(blob);
     link.href = url;
-    link.download = `my-calendar-backup-${backup.exportedAt.slice(0, 10)}.json`;
+    const extension = blob.type.startsWith("application/json") ? "json" : "mycalendar";
+    link.download = `my-calendar-backup-${backup.exportedAt.slice(0, 10)}.${extension}`;
     link.hidden = true;
     document.body.append(link);
     link.click();
-    status.textContent = t("Скачивание JSON запущено. Проверьте список загрузок браузера: приложение не может подтвердить сохранение файла на диске.");
+    status.textContent = t("Скачивание копии запущено. Проверьте список загрузок браузера.");
     status.hidden = false;
   } catch {
     showEventStorageError(error, t("Не удалось запустить скачивание. Данные календаря не изменены. Повторите попытку."));
@@ -777,7 +788,7 @@ function backupSections(version) {
     ["thoughts", thoughtStorageKey, parseThoughts, t("мысли")],
     ["history", historyStorageKey, parseHistory, t("история")],
   ];
-  if (version === 2) sections.push(
+  if (version >= 2) sections.push(
     ["weeklyEvents", weeklyEventStorageKey, parseWeeklyEvents, t("недельные события")],
     ["weeklyCategories", weeklyCategoryStorageKey, raw => raw === null ? null : parseWeeklyCategories(raw), t("недельные категории")],
     ["weeklyTemplates", weeklyTemplateStorageKey, parseWeeklyTemplates, t("недельные шаблоны")],
@@ -785,13 +796,13 @@ function backupSections(version) {
   return sections;
 }
 
-function validateCalendarBackup(text) {
+function validateCalendarBackup(text, binary = false) {
   let backup;
   try { backup = JSON.parse(text); }
   catch { throw new CalendarStorageError(t("Файл не содержит корректный JSON.")); }
   if (!backup || typeof backup !== "object" || Array.isArray(backup)
-    || backup.format !== "my-calendar-backup" || ![1, 2].includes(backup.version)) {
-    throw new CalendarStorageError(t("Неподдерживаемый формат или версия резервной копии. Нужен my-calendar-backup версии 1 или 2."));
+    || backup.format !== "my-calendar-backup" || !(binary ? backup.version === 3 : [1, 2].includes(backup.version))) {
+    throw new CalendarStorageError(t("Неподдерживаемый формат копии. Выберите JSON версии 1 или 2 либо файл .mycalendar версии 3."));
   }
   const writes = new Map();
   for (const [name, key, parse, label] of backupSections(backup.version)) {
@@ -830,21 +841,19 @@ async function prepareBackupRestore() {
   status.textContent = t("Чтение и проверка файла…");
   status.hidden = false;
   try {
-    let text;
-    try { text = await file.text(); }
-    catch { throw new CalendarStorageError(t("Не удалось прочитать файл. Выберите его ещё раз.")); }
+    const { backup, writes, blobs } = await yearFiles.unpack(file);
     if (token !== backupReadToken || activeDialog !== settingsDialog) return;
-    const { backup, writes } = validateCalendarBackup(text);
     let original;
     try { original = snapshotRestoreStorage(writes); }
     catch { throw new CalendarStorageError(t("Хранилище недоступно. Восстановление не подготовлено, данные не изменены.")); }
-    pendingRestore = { original, writes };
+    pendingRestore = { original, writes, blobs };
     const count = Object.values(backup.events).reduce((sum, records) => sum + records.length, 0);
     const weeklySummary = backup.version === 1
       ? t("Годовая копия версии 1. Недельные события, категории и шаблоны останутся без изменений.")
       : t`Будут заменены недельные события за все годы (${backup.weeklyEvents.length}), категории (${backup.weeklyCategories?.length ?? t("встроенный список")}) и недельные шаблоны (${backup.weeklyTemplates.length}).`;
     document.querySelector("#backup-restore-summary").textContent = t`Файл: ${file.name}\nГодовые данные за все годы и общие настройки будут заменены. Записи не объединяются.\nГодовой календарь: ${eventCount(count)}; мысли: ${backup.thoughts.length}; размещения мыслей: ${backup.thoughtPlacements.length}; годовые шаблоны: ${backup.templates.length}; записи истории: ${backup.history.length}; даты с отметками: ${Object.keys(backup.dayMarks).length}.\n${weeklySummary}\nПосле восстановления страница перезагрузится.`;
     showEventStorageError(restoreError);
+    if (blobs.size) document.querySelector("#backup-restore-summary").textContent += t`\nФайлов для восстановления: ${blobs.size}.`;
     restoreConfirm.disabled = false;
     openDialog(restoreDialog, null, document.querySelector("#cancel-backup-restore"));
   } catch (cause) {
@@ -900,9 +909,10 @@ function writeStorageBatch(original, writes, attempted) {
   if (!restoreStorageMatches(expected)) throw new Error("verification failed");
 }
 
-function confirmBackupRestore() {
+async function confirmBackupRestore() {
   if (activeDialog !== restoreDialog || !pendingRestore || restoreConfirm.disabled || restoreNeedsReload) return;
-  const { original, writes } = pendingRestore;
+  const operation = pendingRestore;
+  const { original, writes, blobs } = operation;
   restoreConfirm.disabled = true;
   showEventStorageError(restoreError);
   try {
@@ -913,22 +923,47 @@ function confirmBackupRestore() {
     document.querySelector("#cancel-backup-restore").focus();
     return;
   }
-  const attempted = [];
+  let restored = false;
   try {
-    writeStorageBatch(original, writes, attempted);
+    await yearFiles.restore(blobs, () => {
+      if (pendingRestore !== operation || activeDialog !== restoreDialog) return;
+      if (!restoreStorageMatches(original)) {
+        pendingRestore = null;
+        showEventStorageError(restoreError, t("Данные изменились после подготовки или хранилище недоступно. Ничего не записано. Отмените действие и заново выберите файл."));
+        document.querySelector("#cancel-backup-restore").focus();
+        return;
+      }
+      const attempted = [];
+      try {
+        writeStorageBatch(original, writes, attempted);
+        restored = true;
+      } catch {
+        // Keep old file contents protected until recovery of the original references finishes.
+        const unresolved = rollbackBackupRestore(original, writes, attempted);
+        if (unresolved.length) {
+          requireRestoreReload(t`Восстановление не завершено. Исходное состояние не подтверждено для разделов: ${unresolved.join(", ")}. Там могут остаться данные файла или другой вкладки. Дальнейшие изменения заблокированы. Перезагрузите страницу, проверьте данные и при необходимости заново восстановите копию.`);
+        } else {
+          showEventStorageError(restoreError, t("Запись не завершена. Исходные значения всех разделов восстановлены и проверены. Можно повторить попытку или отменить действие."));
+          restoreConfirm.disabled = false;
+          document.querySelector("#cancel-backup-restore").focus();
+        }
+      }
+    });
   } catch {
-    const unresolved = rollbackBackupRestore(original, writes, attempted);
-    if (unresolved.length) {
-      requireRestoreReload(t`Восстановление не завершено. Исходное состояние не подтверждено для разделов: ${unresolved.join(", ")}. Там могут остаться данные файла или другой вкладки. Дальнейшие изменения заблокированы. Перезагрузите страницу, проверьте данные и при необходимости заново восстановите копию.`);
-    } else {
-      showEventStorageError(restoreError, t("Запись не завершена. Исходные значения всех разделов восстановлены и проверены. Можно повторить попытку или отменить действие."));
-      restoreConfirm.disabled = false;
-      document.querySelector("#cancel-backup-restore").focus();
-    }
+    if (pendingRestore !== operation || activeDialog !== restoreDialog) return;
+    restoreConfirm.disabled = false;
+    showEventStorageError(restoreError, t("Не удалось восстановить копию. Проверьте файлы, свободное место и изменения в другой вкладке. Текущие записи сохранены."));
+    return;
+  }
+  if (!restored) {
+    if (blobs.size) yearFiles.cleanUnused();
     return;
   }
   requireRestoreReload(t("Все разделы записаны и проверены. Перезагрузка календаря…"));
-  try { window.location.reload(); }
+  try {
+    if (blobs.size || [...original.values()].some(raw => raw?.includes('"yearAttachments"'))) await yearFiles.cleanUnused();
+    window.location.reload();
+  }
   catch { showEventStorageError(restoreError, t("Данные восстановлены. Перезагрузите страницу, чтобы работать с ними.")); }
 }
 
@@ -945,6 +980,7 @@ function parseHistory(raw) {
       || typeof record.id !== "string" || !record.id.trim() || ids.has(record.id)
       || typeof record.date !== "string" || !isCalendarDate(record.date)) return false;
     const full = Object.hasOwn(record, "title");
+    if (record.yearAttachments !== undefined) yearFiles.validate(record.yearAttachments);
     const title = historyTitle(record);
     if (typeof title !== "string" || !title.trim()
       || ((full || Object.hasOwn(record, "colour")) && typeof record.colour !== "string")
@@ -971,13 +1007,18 @@ function loadHistory() {
   renderHistory();
 }
 
+function tupleHistoryId(tuple) {
+  return tuple?.slice(3).find(field => typeof field?.historyEventId === "string" && field.historyEventId.startsWith("event:"))?.historyEventId;
+}
+
 function eventHistoryId(event) {
-  if (placedEvents.has(event)) return `placement:${placedEvents.get(event)}`;
-  return storedEventRecords.get(event)?.slice(3).find(field => typeof field?.historyEventId === "string" && field.historyEventId.startsWith("event:"))?.historyEventId;
+  return placedEvents.has(event) ? `placement:${placedEvents.get(event)}` : tupleHistoryId(storedEventRecords.get(event));
 }
 
 function historyFields(event, date) {
-  return { date, title: event.title, colour: event.colour, description: event.description };
+  const fields = { date, title: event.title, colour: event.colour, description: event.description };
+  if (event.yearAttachments !== undefined) fields.yearAttachments = event.yearAttachments;
+  return fields;
 }
 
 function historyWithChanges(changes) {
@@ -1038,6 +1079,7 @@ function showHistoryDetail(record, opener) {
   document.querySelector("#history-detail-title").textContent = historyTitle(record);
   document.querySelector("#history-detail-date").textContent = formatDate(record.date);
   document.querySelector("#history-detail-description").textContent = record.description || t("Без описания");
+  yearFiles.view(document.querySelector("#history-files"), record.yearAttachments);
   openDialog(historyDetailDialog, opener, opener ? historyDetailDialog.querySelector("[data-close-dialog]") : editHistoryButton);
 }
 
@@ -1130,7 +1172,7 @@ function addEventHistory() {
     : { key: eventStorageKey, before: eventStorageSnapshot, after: eventStorageSnapshot };
   if (!existingId) {
     // Assign identity on demand, leaving all original tuple fields in place.
-    tuple = [...(storedEventRecords.get(event) || [event.title, event.colour])];
+    tuple = yearlyTuple(event);
     tuple[2] = event.description;
     tuple.push({ historyEventId: sourceEventId });
     const linked = { ...event };
@@ -1163,7 +1205,9 @@ function confirmHistoryDeletion() {
   const buttons = [...historyTimeline.querySelectorAll(".history-delete")];
   const position = buttons.findIndex((button) => button.dataset.historyId === historyEntryToDelete);
   const nextId = (buttons[position + 1] || buttons[position - 1])?.dataset.historyId;
+  const removed = historyRecords[index];
   if (!saveHistory(historyRecords.filter((_, position) => position !== index), historyDeleteError)) return;
+  if (removed.yearAttachments?.length) yearFiles.cleanUnused();
   dialogOpener = [...historyTimeline.querySelectorAll(".history-delete")]
     .find((button) => button.dataset.historyId === nextId) || historyScroll;
   closeDialog();
@@ -1212,6 +1256,7 @@ function parseThoughtPlacements(raw) {
     ids.add(item.id);
     return true;
   })) throw new Error("Invalid thought placements");
+  for (const item of items) if (item.yearAttachments !== undefined) yearFiles.validate(item.yearAttachments);
   return items;
 }
 
@@ -1228,6 +1273,7 @@ function loadThoughtPlacements() {
 
 function attachThoughtPlacement(placement) {
   const event = { title: placement.title, colour: placement.type, description: placement.description };
+  if (placement.yearAttachments) event.yearAttachments = placement.yearAttachments;
   placedEvents.set(event, placement.id);
   (events[placement.date] ||= []).push(event);
 }
@@ -1273,7 +1319,7 @@ function savePlacedEvent(event, changes, errorElement, nextHistory) {
   }
   const next = changes
     ? thoughtPlacements.map((item) => item.id === id
-      ? { ...item, date: changes.date ?? item.date, title: changes.title, colour: changes.colour.slice("thought-".length), type: changes.colour, description: changes.description }
+      ? { ...item, ...changes, date: changes.date ?? item.date, colour: changes.colour.slice("thought-".length), type: changes.colour }
       : item)
     : thoughtPlacements.filter((item) => item.id !== id);
   return saveThoughtPlacements(next, errorElement, nextHistory);
@@ -1568,7 +1614,9 @@ function confirmThoughtDeletion() {
   if (index < 0) return;
   const nextId = thoughts[index + 1]?.id ?? thoughts[index - 1]?.id;
   const nextThoughts = thoughts.filter((item) => item.id !== activeThoughtId);
+  const removedFiles = thoughts[index].placementMetadata?.yearAttachments?.length;
   if (!saveThoughts(nextThoughts, thoughtDeleteError)) return;
+  if (removedFiles) yearFiles.cleanUnused();
   finishThoughtChange(nextId);
 }
 
@@ -1931,10 +1979,7 @@ function startTemplatePlacement() {
 }
 
 function copyEventRecord(event) {
-  const record = structuredClone(storedEventRecords.get(event) || [event.title, event.colour, event.description]);
-  record[0] = event.title;
-  record[1] = event.colour;
-  if (record.length > 2 || event.description !== "") record[2] = event.description;
+  const record = structuredClone(yearlyTuple(event));
   // Extra tuple fields have no reference schema. Retain their data, but not
   // top-level record identities or thought ownership in metadata objects.
   for (const metadata of record.slice(3)) {
@@ -1950,7 +1995,7 @@ function startEventRepeat() {
   if (!events[key]?.includes(event)) return;
   const placement = placedEvents.has(event);
   // A repeated thought becomes an ordinary event, never another placement.
-  const record = placement ? [event.title, event.colour, event.description] : copyEventRecord(event);
+  const record = copyEventRecord(event);
   startCalendarPlacement(record, { originDate: key, placementSnapshot: placement ? placementStorageSnapshot : undefined });
 }
 
@@ -1983,6 +2028,8 @@ function confirmCalendarPlacement() {
   const nextEvents = { ...events };
   for (const key of dates) {
     const item = { title: record[0], colour: record[1], description: record[2] ?? "" };
+    const refs = yearFiles.tupleRefs(record);
+    if (refs) item.yearAttachments = refs;
     storedEventRecords.set(item, structuredClone(record));
     nextEvents[key] = [...(events[key] || []), item];
   }
@@ -3659,6 +3706,7 @@ function goToToday() {
 
 function openDialog(dialog, opener, focusTarget) {
   if (restoreNeedsReload) return;
+  if (activeDialog === creationDialog && dialog !== creationDialog) yearFiles.discard();
   hideEventPreview();
   stopCalendarPlacement(false);
   if (activeDialog === listDialog) dayListScrollTop = listDialog.querySelector(".day-dialog").scrollTop;
@@ -3688,6 +3736,7 @@ function closeDialog() {
   backupReadToken += 1;
   pendingRestore = null;
   if (!activeDialog) return;
+  if (activeDialog === creationDialog) yearFiles.discard();
   if (activeDialog === settingsDialog) {
     applyYearScale(yearScale);
     settingsButton.setAttribute("aria-expanded", "false");
@@ -3727,6 +3776,7 @@ function prepareEventForm(key, event = null, historyValues = null) {
   creationDate = key;
   editingEvent = event;
   eventForm.reset();
+  yearFiles.reset(historyValues ? viewedHistoryEntry.yearAttachments : event?.yearAttachments);
   const historyHelp = document.querySelector("#history-edit-help");
   historyHelp.hidden = !historyValues;
   document.querySelector("#yearly-event-help").hidden = Boolean(historyValues);
@@ -3784,6 +3834,7 @@ function openEventCard(key, index, opener = null, fromList = false) {
   document.querySelector("#event-card-date").textContent = formatDate(key);
   document.querySelector("#event-card-colour").textContent = getEventColourName(event.colour);
   document.querySelector("#event-card-description").textContent = event.description || t("Без описания");
+  yearFiles.view(document.querySelector("#event-files"), event.yearAttachments);
   openDialog(cardDialog, opener, cardDialog.querySelector("[data-close-dialog]"));
 }
 
@@ -3842,6 +3893,7 @@ function confirmDeletion() {
   if (placedEvents.has(event)) {
     if (!savePlacedEvent(event, null, eventDeleteError)) return;
   } else if (!saveYearEvents(nextEvents, eventDeleteError)) return;
+  if (event.yearAttachments?.length) yearFiles.cleanUnused();
   if (undoThoughtPlacementId === placedEvents.get(event)) hideThoughtUndo();
   setDeleteConfirmation(false);
   events[key].splice(index, 1);
@@ -3956,8 +4008,12 @@ function submitEvent(event) {
   const title = titleInput.value.trim();
   titleInput.setCustomValidity(title ? "" : (placedEvents.has(editingEvent) ? t("Введите текст мысли.") : t("Введите название события.")));
   if (!eventForm.reportValidity() || !validDate) return;
+  yearFiles.saveDraft(fields => commitEventForm(sourceDate, targetDate, titleInput, title, fields));
+}
 
+function commitEventForm(sourceDate, targetDate, titleInput, title, attachmentFields) {
   const changes = {
+    ...attachmentFields,
     title,
     colour: eventForm.elements.colour.value,
     description: viewedHistoryEntry ? eventForm.elements.description.value : eventForm.elements.description.value.trim(),
@@ -3969,7 +4025,7 @@ function submitEvent(event) {
     // Text controls normalize line endings; preserve untouched stored text verbatim.
     if (titleInput.value === historyTitle(record).replace(/\r\n?/g, "\n")) changes.title = historyTitle(record);
     if (changes.description === record.description?.replace(/\r\n?/g, "\n")) changes.description = record.description;
-    const updated = { ...record, date: targetDate, [titleKey]: changes.title };
+    const updated = { ...record, ...attachmentFields, date: targetDate, [titleKey]: changes.title };
     if (Object.hasOwn(record, "description") || changes.description) updated.description = changes.description;
     nextHistory = historyRecords.map(item => item.id === record.id ? updated : item);
     if (!editingEvent) {

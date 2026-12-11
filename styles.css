@@ -701,6 +701,13 @@ h1 {
 .history-open:focus-visible::after { outline: 2px solid #315be9; outline-offset: -2px; }
 .history-open span { display: block; }
 .history-detail { display: flex; flex-direction: column; }
+.year-files { min-width: 0; margin: 10px 0; }
+.year-files h3 { margin: 0 0 6px; font-size: 0.9rem; }
+.year-files ul { margin: 0; padding: 0; list-style: none; }
+.year-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 0; }
+.year-files li span { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+.year-files li button { padding: 4px 8px; }
+.history-detail .year-files { flex: 0 1 auto; overflow: auto; }
 .history-detail .day-dialog-header { min-height: 0; flex-shrink: 0; }
 #history-detail-title { max-height: 18vh; overflow-y: auto; white-space: pre-wrap; }
 #history-detail-description { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }

@@ -64,6 +64,12 @@ A linked entry follows saved edits, date changes and confirmed template updates.
 
 Choose **Редактировать** / **Bearbeiten** in an open history card to change its date, title or description. Saving updates the same history entry and its linked calendar event, moving the event if the date changes. For an entry whose source was deleted or which has no source ID, saving updates only the history card. Save to see the updated card, or press Escape to return to it and discard the draft.
 
+### Files on yearly events and history cards
+
+In the event or history editor, choose **Добавить файлы** / **Dateien hinzufügen** under **Вложения** / **Anhänge**. Each file can be up to **20,000,000 bytes**, inclusive. You can select several files with a larger combined size. Save to keep your changes, or cancel to keep the previous list. A saved attachment is a local copy and remains available if you move or delete the original.
+
+Open a card to download its files. PDF, PNG and JPEG files with the corresponding media type also offer an open action. Other types, including HTML and SVG, are download-only. The linked event and history entry share their files. Removing a file in either editor updates both lists. Deleting a card leaves the other card and its files intact.
+
 ## Weekly planning
 
 ### Open a week and return to the year
@@ -130,6 +136,7 @@ Short cards show less text to fit their duration. Open the card for full details
 | Yearly events, including template links | localStorage | Retained after a successful save |
 | History entries | localStorage | Retained after a successful save |
 | Undated thoughts and their order | localStorage | Retained after a successful save |
+| Yearly attachment contents | IndexedDB | Stored once per SHA-256 digest; names and references stay with their records |
 | Scheduled thoughts and their source identity | localStorage | Retained after a successful save |
 | Day fills and outlines | localStorage | Retained after a successful save |
 | Yearly event templates | localStorage | Retained after a successful save |
@@ -142,7 +149,7 @@ Short cards show less text to fit their duration. Open the card for full details
 
 localStorage belongs to the browser, profile, and origin used to open the app. For a web address, the origin is its protocol, host, and port; opening the app at a different origin uses separate storage. Retention requires storage to be available and each save to succeed. Clearing browser data can delete the saved calendar.
 
-Local storage is not a backup and does not automatically synchronize devices. Copying the application files or running `git push` does not transfer localStorage data. Use a calendar JSON backup to move saved data between browsers, profiles, or devices.
+Local storage is not a backup and does not automatically synchronize devices. Copying the application files or running `git push` does not transfer browser data. Use a calendar backup to move saved data between browsers, profiles, or devices.
 
 The app reports storage errors and blocks conflicting writes when saved records have changed in another tab. Unsaved input remains temporary: copy it before reloading if you need to keep it.
 
@@ -152,9 +159,9 @@ The app reports storage errors and blocks conflicting writes when saved records 
 
 1. In the yearly view, open Settings (**Настройки**).
 2. Select Create backup (**Создать резервную копию**).
-3. Check the browser's downloads and keep the downloaded `.json` file in a safe place. The app confirms that downloading was started, not that the file was saved to disk.
+3. Check the browser's downloads and keep the downloaded backup file in a safe place. The app confirms that downloading was started, not that the file was saved to disk.
 
-The suggested filename is `my-calendar-backup-YYYY-MM-DD.json`, using the export date in UTC. Your browser may adjust the name if a file with that name already exists.
+The suggested filename uses the UTC export date, for example `my-calendar-backup-2026-12-11.mycalendar` with attachments or `my-calendar-backup-2026-12-11.json` without them. Your browser may adjust the name if a file with that name already exists.
 
 Export reads the latest saved data for all years and weeks. It includes yearly events and template links, undated and scheduled thoughts, yearly templates, history entries, day fills and outlines, and the separate weekly events, categories, and templates. The shared `settings` object includes the weekly grid preferences and background. Drafts, temporary selections, and an unsaved scale preview are excluded. Export does not change the stored calendar.
 
@@ -165,8 +172,8 @@ If a section cannot be read, contains unsupported or damaged data, or changes du
 Before replacing a calendar, export its current data to a separate file if you may need it later.
 
 1. In the yearly view, open Settings (**Настройки**) and select Restore data (**Восстановить данные**).
-2. Choose a JSON backup file. The app reads and validates the complete file before opening confirmation.
-3. Review the filename and the summary. Version 2 replaces both calendars for all years and the shared settings. Version 1 replaces yearly data and shared settings while preserving the receiving calendar's weekly events, categories, and templates.
+2. Choose a `.mycalendar` or `.json` file. The app reads and validates the complete file before opening confirmation.
+3. Review the filename and the summary. Versions 2 and 3 replace both calendars for all years and the shared settings. Version 3 also restores attachment contents. Version 1 replaces yearly data and shared settings while preserving the receiving calendar's weekly events, categories, and templates.
 4. Select Restore data (**Восстановить данные**) to replace the saved calendar, or Cancel (**Отмена**) to leave it unchanged.
 
 In a full backup, an empty weekly list clears that collection. A backup made with the built-in category list restores that default, distinct from an intentionally empty list.
@@ -177,13 +184,15 @@ After all sections have been written and verified, the page reloads with the res
 
 ### Move data to another device
 
-[Create a backup](#create-a-backup) on the source device and transfer the downloaded JSON file yourself. On the receiving device, open My Calendar and follow [Restore a backup](#restore-a-backup). Later edits stay on the device where you make them.
+[Create a backup](#create-a-backup) on the source device and transfer the downloaded backup file yourself. On the receiving device, open My Calendar and follow [Restore a backup](#restore-a-backup). Later edits stay on the device where you make them.
 
-The JSON file contains user records in plain text and is not encrypted by the app. Store and share it with the same care as the calendar's contents.
+Backups contain readable records and, when present, the original attachment bytes. The app does not encrypt them. Store and share them with the same care as the calendar's contents.
 
 ### Errors and recovery limits
 
-The current backup format is `my-calendar-backup`, version `2`. In addition to the version 1 sections, it requires `weeklyEvents`, `weeklyCategories`, and `weeklyTemplates`. Invalid JSON, an unsupported format or version, missing sections, and damaged required data are rejected before writing.
+A backup without attachments uses version 2 JSON. A backup with files uses version 3 (`.mycalendar`). Its binary layout is the ASCII signature `MYCAL3` followed by a newline, a four-byte big-endian manifest length, the UTF-8 JSON manifest, then the original bytes of each distinct file in manifest order. The manifest contains the version 2 calendar sections plus a `files` list of SHA-256 digests and byte lengths. The app checks every referenced file before offering restoration. Missing files, unexpected trailing bytes and digest mismatches stop restoration.
+
+Available space depends on the browser's storage quota. File contents must finish saving in IndexedDB before the calendar saves references to them. The two stores have no shared transaction. An interruption can leave unused bytes. Cleanup checks the saved references before reclaiming them and requires Web Locks to coordinate with other tabs. Browsers without Web Locks retain unused files.
 
 If saved data changes after the confirmation was prepared, including in another tab, restoration stops and asks you to cancel and select the file again. Avoid editing the calendar in other tabs while restoring.
 
@@ -193,13 +202,14 @@ localStorage has no transaction spanning multiple keys. Checks cannot prevent ev
 
 ## Technology and files
 
-The app uses HTML5, CSS3, JavaScript, and the Web Storage API (`localStorage`).
+The app uses HTML5, CSS3, JavaScript, localStorage for calendar records, and IndexedDB for attachment contents.
 
 | File | Purpose |
 |---|---|
 | `index.html` | Page structure and dialogs |
 | `styles.css` | Layout and visual styles |
 | `script.js` | Calendar rendering and interactions |
+| `year-attachments.js` | Yearly attachment storage, file actions and binary backup packaging |
 | `weekly-paint.js` | Weekly card colours, title rules and undo |
 | `i18n.js` | Russian and German interface messages |
 

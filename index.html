@@ -6,6 +6,7 @@
     <title>My Calendar</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="i18n.js" defer></script>
+    <script src="year-attachments.js" defer></script>
     <script src="script.js" defer></script>
     <script src="weekly-paint.js" defer></script>
   </head>
@@ -375,11 +376,11 @@
         <p class="settings-error" id="year-settings-error" role="alert" hidden></p>
         <div class="settings-section">
           <h3>Резервная копия</h3>
-          <p class="day-dialog-help">Скачайте общую JSON-копию годового и недельного календарей за все годы. При восстановлении выберите файл и проверьте перед подтверждением, какие данные он заменит.</p>
+          <p class="day-dialog-help">Скачайте копию обоих календарей за все годы вместе с вложениями. Перед восстановлением проверьте, какие данные будут заменены.</p>
           <div class="settings-backup-actions">
             <button class="day-secondary" type="button" id="export-calendar">Создать резервную копию</button>
             <button class="day-secondary" type="button" id="import-calendar">Восстановить данные</button>
-            <input type="file" id="backup-file" accept=".json,application/json" hidden />
+            <input type="file" id="backup-file" accept=".json,.mycalendar,application/json,application/octet-stream" hidden />
           </div>
           <p class="settings-error" id="backup-export-error" role="alert" hidden></p>
           <p class="event-card-notice" id="backup-export-status" role="status" hidden></p>
@@ -400,6 +401,7 @@
         </header>
         <p id="history-detail-date"></p>
         <div id="history-detail-description" tabindex="0" role="region" aria-label="Описание"></div>
+        <section class="year-files" id="history-files" hidden></section>
         <footer class="day-dialog-footer">
           <button class="day-secondary" id="edit-history-entry" type="button">Редактировать</button>
           <button class="day-primary" type="button" data-close-dialog>Готово</button>
@@ -533,6 +535,14 @@
           <label class="yearly-field" for="yearly-event-description">Описание
             <textarea id="yearly-event-description" name="description" maxlength="240" placeholder="Необязательно"></textarea>
           </label>
+          <section class="year-files" aria-labelledby="year-files-label">
+            <h3 id="year-files-label">Вложения</h3>
+            <button type="button" class="day-secondary" id="choose-year-files">Добавить файлы</button>
+            <input type="file" id="year-files-input" multiple hidden />
+            <p class="day-dialog-help">До 20 МБ на файл.</p>
+            <ul id="draft-files"></ul>
+            <p class="settings-error" id="file-selection-error" role="alert" hidden></p>
+          </section>
           <p class="settings-error" id="event-save-error" role="alert" hidden></p>
           <footer class="day-dialog-footer">
             <button class="day-secondary" type="button" data-back-to-list hidden>← К списку</button>
@@ -559,6 +569,7 @@
           <div class="event-card-detail"><dt>Цвет</dt><dd id="event-card-colour"></dd></div>
           <div class="event-card-detail"><dt>Описание</dt><dd id="event-card-description"></dd></div>
         </dl>
+        <section class="year-files" id="event-files" hidden></section>
         <div class="event-card-actions" id="event-card-actions">
           <button class="event-card-action" type="button" id="edit-event">Редактировать</button>
           <button class="event-card-action" type="button" id="repeat-event">Повторить на другую дату</button>
