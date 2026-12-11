@@ -200,6 +200,8 @@ let legacyHistorySnapshot = null;
 let historyUsesLegacy = false;
 let historyStorageBlocked = false;
 const historyDetailDialog = document.querySelector("#history-detail-dialog");
+const editHistoryButton = document.querySelector("#edit-history-entry");
+let viewedHistoryEntry = null;
 const settingsStorageKey = "my-calendar-settings-v1";
 const yearScales = ["compact", "standard", "large"];
 const settingsDialog = document.querySelector("#year-settings");
@@ -552,7 +554,7 @@ function loadYearEvents() {
   }
 }
 
-function saveYearEvents(nextEvents, errorElement, historyChanges) {
+function saveYearEvents(nextEvents, errorElement, nextHistory) {
   if (restoreNeedsReload) return false;
   if (eventStorageBlocked) {
     showEventStorageError(errorElement, eventLoadError.textContent);
@@ -564,8 +566,8 @@ function saveYearEvents(nextEvents, errorElement, historyChanges) {
       return false;
     }
     const serialized = serializeYearEvents(nextEvents);
-    if (historyChanges?.size) {
-      if (!saveHistory(historyWithChanges(historyChanges), errorElement,
+    if (nextHistory) {
+      if (!saveHistory(nextHistory, errorElement,
         { key: eventStorageKey, before: eventStorageSnapshot, after: serialized })) return false;
     } else localStorage.setItem(eventStorageKey, serialized);
     eventStorageSnapshot = serialized;
@@ -979,6 +981,7 @@ function historyFields(event, date) {
 }
 
 function historyWithChanges(changes) {
+  if (!changes?.size) return null;
   if (!historyRecords.some(record => changes.has(record.sourceEventId))) return historyRecords;
   return historyRecords.map(record => changes.has(record.sourceEventId)
     ? { ...record, ...changes.get(record.sourceEventId) } : record);
@@ -1030,6 +1033,44 @@ function saveHistory(nextRecords, errorElement, source = null) {
   return true;
 }
 
+function showHistoryDetail(record, opener) {
+  viewedHistoryEntry = record;
+  document.querySelector("#history-detail-title").textContent = historyTitle(record);
+  document.querySelector("#history-detail-date").textContent = formatDate(record.date);
+  document.querySelector("#history-detail-description").textContent = record.description || t("Без описания");
+  openDialog(historyDetailDialog, opener, opener ? historyDetailDialog.querySelector("[data-close-dialog]") : editHistoryButton);
+}
+
+function openHistoryEditor() {
+  const record = viewedHistoryEntry;
+  if (!record) return;
+  const matches = [];
+  if (typeof record.sourceEventId === "string" && record.sourceEventId) {
+    for (const [date, dayEvents] of Object.entries(events)) {
+      for (const event of dayEvents) {
+        if (eventHistoryId(event) === record.sourceEventId) matches.push({ date, event });
+      }
+    }
+  }
+  prepareEventForm(matches[0]?.date ?? record.date, matches[0]?.event,
+    { date: record.date, title: historyTitle(record), description: record.description ?? "" });
+  if (matches.length > 1) {
+    eventForm.querySelector("[type=submit]").disabled = true;
+    showEventStorageError(eventSaveError, t("Этому идентификатору соответствуют несколько событий. Изменения не сохранены."));
+  }
+  creationDialog.querySelector("[data-back-to-list]").hidden = true;
+  openDialog(creationDialog, null, getEventTitleInput());
+}
+
+function returnToHistoryDetail() {
+  const record = historyRecords.find(item => item.id === viewedHistoryEntry.id);
+  // Saving can reorder the strip and replace the button that originally opened the dialog.
+  dialogOpener = [...historyTimeline.querySelectorAll(".history-open")].find(button => button.dataset.entryId === record.id);
+  editingEvent = null;
+  creationDate = null;
+  showHistoryDetail(record, null);
+}
+
 function createHistoryCard(record) {
   const card = document.createElement("article");
   card.className = "history-card";
@@ -1037,12 +1078,8 @@ function createHistoryCard(record) {
   copy.type = "button";
   copy.className = "history-open";
   copy.setAttribute("aria-haspopup", "dialog");
-  copy.addEventListener("click", () => {
-    document.querySelector("#history-detail-title").textContent = historyTitle(record);
-    document.querySelector("#history-detail-date").textContent = formatDate(record.date);
-    document.querySelector("#history-detail-description").textContent = record.description || t("Без описания");
-    openDialog(historyDetailDialog, copy, historyDetailDialog.querySelector("[data-close-dialog]"));
-  });
+  copy.dataset.entryId = record.id;
+  copy.addEventListener("click", () => showHistoryDetail(record, copy));
   const title = document.createElement("span");
   title.className = "history-title";
   title.textContent = historyTitle(record);
@@ -1203,13 +1240,13 @@ function checkThoughtStorage() {
   }
 }
 
-function saveThoughtPlacements(nextPlacements, errorElement, historyChanges) {
+function saveThoughtPlacements(nextPlacements, errorElement, nextHistory) {
   if (restoreNeedsReload) return false;
   try {
     checkThoughtStorage();
     const serialized = JSON.stringify(nextPlacements);
-    if (historyChanges) {
-      if (!saveHistory(historyWithChanges(historyChanges), errorElement,
+    if (nextHistory) {
+      if (!saveHistory(nextHistory, errorElement,
         { key: placementStorageKey, before: placementStorageSnapshot, after: serialized })) return false;
     } else localStorage.setItem(placementStorageKey, serialized);
     placementStorageSnapshot = serialized;
@@ -1222,7 +1259,7 @@ function saveThoughtPlacements(nextPlacements, errorElement, historyChanges) {
   }
 }
 
-function savePlacedEvent(event, changes, errorElement) {
+function savePlacedEvent(event, changes, errorElement, nextHistory) {
   const id = placedEvents.get(event);
   if (thoughtStorageBlocked || placementStorageBlocked) {
     showThoughtError(errorElement, t("Изменение размещения заблокировано: сначала восстановите данные мыслей и перезагрузите страницу."));
@@ -1239,8 +1276,7 @@ function savePlacedEvent(event, changes, errorElement) {
       ? { ...item, date: changes.date ?? item.date, title: changes.title, colour: changes.colour.slice("thought-".length), type: changes.colour, description: changes.description }
       : item)
     : thoughtPlacements.filter((item) => item.id !== id);
-  const historyChanges = changes && new Map([[eventHistoryId(event), historyFields(changes, changes.date)]]);
-  return saveThoughtPlacements(next, errorElement, historyChanges);
+  return saveThoughtPlacements(next, errorElement, nextHistory);
 }
 
 function clearCalendarDropTarget() {
@@ -1832,7 +1868,7 @@ function applyTemplateUpdate() {
     if (sourceId) historyChanges.set(sourceId, historyFields(updated, date));
     return updated;
   })]));
-  if (!saveYearEvents(nextEvents, templateFutureError, historyChanges)) {
+  if (!saveYearEvents(nextEvents, templateFutureError, historyWithChanges(historyChanges))) {
     templateFutureError.textContent = t`Шаблон уже сохранён. ${templateFutureError.textContent}`;
     return;
   }
@@ -3677,43 +3713,55 @@ function closeDialog() {
   editingEvent = null;
   pendingDeletion = null;
   historyEntryToDelete = null;
+  viewedHistoryEntry = null;
   activeThoughtId = null;
   pendingThought = null;
   pendingDayErase = null;
 }
 
 function getEventTitleInput() {
-  return placedEvents.has(editingEvent) ? placedThoughtText : nameInput;
+  return nameInput.disabled ? placedThoughtText : nameInput;
 }
 
-function prepareEventForm(key, event = null) {
+function prepareEventForm(key, event = null, historyValues = null) {
   creationDate = key;
   editingEvent = event;
   eventForm.reset();
-  eventDateInput.closest("label").hidden = !event;
-  eventDateInput.disabled = !event;
-  eventDateInput.value = key;
+  const historyHelp = document.querySelector("#history-edit-help");
+  historyHelp.hidden = !historyValues;
+  document.querySelector("#yearly-event-help").hidden = Boolean(historyValues);
+  creationDialog.setAttribute("aria-describedby", historyValues ? historyHelp.id : "yearly-event-help");
+  if (historyValues) historyHelp.textContent = event ? t("Изменения сохранятся в истории и в связанном событии календаря.")
+    : t("Изменения сохранятся только в этой записи истории.");
+  const values = historyValues ?? event;
+  eventDateInput.closest("label").hidden = !values;
+  eventDateInput.disabled = !values;
+  eventDateInput.value = historyValues?.date ?? key;
   eventDateInput.setCustomValidity("");
-  document.querySelector("#yearly-event-date").hidden = Boolean(event);
+  document.querySelector("#yearly-event-date").hidden = Boolean(values);
   const isPlacedThought = placedEvents.has(event);
-  nameInput.closest("label").hidden = isPlacedThought;
-  nameInput.disabled = isPlacedThought;
-  placedThoughtText.closest("label").hidden = !isPlacedThought;
-  placedThoughtText.disabled = !isPlacedThought;
-  showEventStorageError(eventSaveError, eventStorageBlocked ? eventLoadError.textContent : "");
-  nameInput.maxLength = Math.max(60, event?.title.length || 0);
-  placedThoughtText.maxLength = Math.max(240, event?.title.length || 0);
-  eventForm.elements.description.maxLength = Math.max(240, event?.description.length || 0);
-  templateField.hidden = Boolean(event);
-  if (!event) renderTemplateOptions();
+  const multiline = isPlacedThought || Boolean(historyValues && /[\r\n]/.test(values.title));
+  nameInput.closest("label").hidden = nameInput.disabled = multiline;
+  placedThoughtText.closest("label").hidden = placedThoughtText.disabled = !multiline;
+  document.querySelector("#yearly-multiline-title-label").textContent = isPlacedThought ? t("Текст мысли") : t("Название");
+  showEventStorageError(eventSaveError, eventStorageBlocked && !historyValues ? eventLoadError.textContent : "");
+  nameInput.maxLength = Math.max(60, values?.title.length || 0);
+  placedThoughtText.maxLength = Math.max(isPlacedThought ? 240 : 60, values?.title.length || 0);
+  eventForm.elements.description.maxLength = Math.max(240, values?.description.length || 0);
+  eventForm.elements.colour.closest(".colour-field").hidden = Boolean(historyValues);
+  templateField.hidden = Boolean(values);
+  if (!values) renderTemplateOptions();
   setEventColour(event ? event.colour : toEventColour("yellow"));
   nameInput.setCustomValidity("");
   placedThoughtText.setCustomValidity("");
-  document.querySelector("#yearly-event-title").textContent = event ? t("Редактировать событие") : t("Новое событие");
-  eventForm.querySelector("[type=submit]").textContent = event ? t("Сохранить изменения") : t("Создать событие");
-  if (event) {
-    getEventTitleInput().value = event.title;
-    eventForm.elements.description.value = event.description;
+  document.querySelector("#yearly-event-title").textContent = historyValues ? t("Редактировать запись истории")
+    : event ? t("Редактировать событие") : t("Новое событие");
+  const submit = eventForm.querySelector("[type=submit]");
+  submit.disabled = false;
+  submit.textContent = values ? t("Сохранить изменения") : t("Создать событие");
+  if (values) {
+    getEventTitleInput().value = values.title;
+    eventForm.elements.description.value = values.description;
   }
   document.querySelector("#yearly-event-date").textContent = t`Дата: ${formatDate(creationDate)}`;
 }
@@ -3821,6 +3869,7 @@ function dismissDialog() {
   else if (activeDialog === templateDeleteDialog) openDialog(templateDialog, null, templateDeleteButton);
   else if (activeDialog === thoughtDeleteDialog) cancelThoughtDeletion();
   else if (activeDialog === weekDeleteDialog) cancelWeekDeletion();
+  else if (activeDialog === creationDialog && viewedHistoryEntry) returnToHistoryDetail();
   else if (activeDialog === creationDialog && editingEvent) cancelEditing();
   else if (activeDialog === cardDialog && pendingDeletion) cancelDeletion();
   else closeDialog();
@@ -3880,14 +3929,29 @@ function returnToDayList() {
   openDayEvents(listDate, null, focusEvent, fromCreation);
 }
 
+function saveStandaloneHistory(record, nextHistory) {
+  // Verify a missing source hasn't reappeared since load, without writing its collection.
+  let guard = null;
+  if (typeof record.sourceEventId === "string" && /^(event|placement):/.test(record.sourceEventId)) {
+    const placed = record.sourceEventId.startsWith("placement:");
+    if (placed ? placementStorageBlocked : eventStorageBlocked) {
+      showEventStorageError(eventSaveError, t("Хранилище повреждено или недоступно. Восстановите данные и перезагрузите страницу."));
+      return false;
+    }
+    const before = placed ? placementStorageSnapshot : eventStorageSnapshot;
+    guard = { key: placed ? placementStorageKey : eventStorageKey, before, after: before };
+  }
+  return saveHistory(nextHistory, eventSaveError, guard);
+}
+
 function submitEvent(event) {
   event.preventDefault();
-  if (!creationDate || activeDialog !== creationDialog) return;
+  if (!creationDate || activeDialog !== creationDialog || eventForm.querySelector("[type=submit]").disabled) return;
   const sourceDate = creationDate;
-  const targetDate = editingEvent ? eventDateInput.value : sourceDate;
+  const targetDate = editingEvent || viewedHistoryEntry ? eventDateInput.value : sourceDate;
   const targetYear = Number(targetDate.slice(0, 4));
   const validDate = isCalendarDate(targetDate) && targetYear >= minimumYear && targetYear <= maximumYear;
-  eventDateInput.setCustomValidity(editingEvent && !validDate ? t("Введите существующую дату от 01.01.0001 до 31.12.9999.") : "");
+  eventDateInput.setCustomValidity(!validDate ? t("Введите существующую дату от 01.01.0001 до 31.12.9999.") : "");
   const titleInput = getEventTitleInput();
   const title = titleInput.value.trim();
   titleInput.setCustomValidity(title ? "" : (placedEvents.has(editingEvent) ? t("Введите текст мысли.") : t("Введите название события.")));
@@ -3896,8 +3960,26 @@ function submitEvent(event) {
   const changes = {
     title,
     colour: eventForm.elements.colour.value,
-    description: eventForm.elements.description.value.trim(),
+    description: viewedHistoryEntry ? eventForm.elements.description.value : eventForm.elements.description.value.trim(),
   };
+  let nextHistory;
+  if (viewedHistoryEntry) {
+    const record = viewedHistoryEntry;
+    const titleKey = Object.hasOwn(record, "title") ? "title" : "label";
+    // Text controls normalize line endings; preserve untouched stored text verbatim.
+    if (titleInput.value === historyTitle(record).replace(/\r\n?/g, "\n")) changes.title = historyTitle(record);
+    if (changes.description === record.description?.replace(/\r\n?/g, "\n")) changes.description = record.description;
+    const updated = { ...record, date: targetDate, [titleKey]: changes.title };
+    if (Object.hasOwn(record, "description") || changes.description) updated.description = changes.description;
+    nextHistory = historyRecords.map(item => item.id === record.id ? updated : item);
+    if (!editingEvent) {
+      if (saveStandaloneHistory(record, nextHistory)) returnToHistoryDetail();
+      return;
+    }
+    changes.colour = editingEvent.colour;
+  } else if (editingEvent && eventHistoryId(editingEvent)) {
+    nextHistory = historyWithChanges(new Map([[eventHistoryId(editingEvent), historyFields(changes, targetDate)]]));
+  }
   const dayEvents = events[sourceDate] || [];
   const index = editingEvent ? dayEvents.indexOf(editingEvent) : -1;
   if (editingEvent && index < 0) return;
@@ -3922,11 +4004,9 @@ function submitEvent(event) {
       : [...dayEvents, changes];
   }
   if (placedEvents.has(editingEvent)) {
-    if (!savePlacedEvent(editingEvent, { ...changes, date: targetDate }, eventSaveError)) return;
+    if (!savePlacedEvent(editingEvent, { ...changes, date: targetDate }, eventSaveError, nextHistory)) return;
   } else {
-    const sourceId = editingEvent && eventHistoryId(editingEvent);
-    const historyChanges = sourceId && new Map([[sourceId, historyFields(changes, targetDate)]]);
-    if (!saveYearEvents(nextEvents, eventSaveError, historyChanges)) return;
+    if (!saveYearEvents(nextEvents, eventSaveError, nextHistory)) return;
   }
   if (editingEvent) {
     Object.assign(editingEvent, changes);
@@ -3941,7 +4021,8 @@ function submitEvent(event) {
   }
   refreshDate(sourceDate);
   if (moved) refreshDate(targetDate);
-  closeDialog();
+  if (viewedHistoryEntry) returnToHistoryDetail();
+  else closeDialog();
 }
 
 function handleDialogKeydown(event) {
@@ -4364,6 +4445,7 @@ nameInput.addEventListener("input", () => nameInput.setCustomValidity(""));
 eventDateInput.addEventListener("input", () => eventDateInput.setCustomValidity(""));
 placedThoughtText.addEventListener("input", () => placedThoughtText.setCustomValidity(""));
 eventForm.addEventListener("submit", submitEvent);
+editHistoryButton.addEventListener("click", openHistoryEditor);
 templatesButton.addEventListener("click", () => showTemplateLibrary());
 templateUseButton.addEventListener("click", startTemplatePlacement);
 calendarPlacementConfirm.addEventListener("click", confirmCalendarPlacement);

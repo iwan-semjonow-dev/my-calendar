@@ -1,5 +1,9 @@
 // Russian source messages are the stable lookup keys. Only interface copy belongs here.
 const germanMessages = {
+  "Редактировать запись истории": "Chronikeintrag bearbeiten",
+  "Изменения сохранятся в истории и в связанном событии календаря.": "Die Änderungen werden im Chronikeintrag und im verknüpften Kalendertermin gespeichert.",
+  "Изменения сохранятся только в этой записи истории.": "Die Änderungen werden nur in diesem Chronikeintrag gespeichert.",
+  "Этому идентификатору соответствуют несколько событий. Изменения не сохранены.": "Diese Kennung gehört zu mehreren Terminen. Die Änderungen wurden nicht gespeichert.",
   "Сейчас": "Jetzt",
   "Заливка карточек": "Farbe zuweisen",
   "Покрасить: {0}, {1}, {2}": "Farbe zuweisen: {0}, {1}, {2}",

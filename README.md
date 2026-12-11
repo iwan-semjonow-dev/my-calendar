@@ -62,6 +62,8 @@ Choose **Добавить в историю** / **Zur Chronik hinzufügen** on a
 
 A linked entry follows saved edits, date changes and confirmed template updates. Adding the same event again keeps one entry. If the source is deleted, the entry retains its last saved details. Older entries without a source ID remain readable on their own, even if a calendar event has the same date and title. Calendar backups preserve the links and the saved details.
 
+Choose **Редактировать** / **Bearbeiten** in an open history card to change its date, title or description. Saving updates the same history entry and its linked calendar event, moving the event if the date changes. For an entry whose source was deleted or which has no source ID, saving updates only the history card. Save to see the updated card, or press Escape to return to it and discard the draft.
+
 ## Weekly planning
 
 ### Open a week and return to the year
