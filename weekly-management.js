@@ -37,13 +37,18 @@ function weekPeriodText(from, to) {
 }
 
 function managementBounds() {
+  return weekPeriodBounds(managePeriod.value, manageStart.value, manageEnd.value);
+}
+
+function weekPeriodBounds(period, start, end) {
   const date = displayedWeekDate;
   const year = date.slice(0, 4);
-  switch (managePeriod.value) {
+  switch (period) {
+    case "all": return ["0001-01-01", "9999-12-31"];
     case "day": return [date, date];
     case "month": return monthBounds(date.slice(0, 7));
     case "year": return [year + "-01-01", year + "-12-31"];
-    case "custom": return [manageStart.value, manageEnd.value];
+    case "custom": return [start, end];
     default: {
       const week = getSelectedWeek(date).filter(Boolean);
       return [week[0], week.at(-1)];

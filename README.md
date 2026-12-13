@@ -146,9 +146,20 @@ Only the latest successful replacement can be undone. Restoring or permanently d
 
 Turn on **Farbe zuweisen** / **Заливка**, choose a swatch and click the cards you want to colour. The tool stays on until you press it again or press Escape. You can also focus a card and press Enter or Space.
 
-After colouring a card, choose **Weitere Termine …** / **Ещё события …** to preview matches for its exact title. Choose the entire month of the clicked card or all saved dates from that day onward. The count excludes cards already in the selected colour. Confirm to apply. **Rückgängig** / **Отменить** restores each affected card's previous colour and any rule changed by the last batch, while the page remains open.
+After colouring a card, choose **Weitere Termine …** / **Ещё события …** to preview matches for its exact title. Choose the entire month of the clicked card or all saved dates from that day onward. You can also remember the colour for future events.
 
-Tick the optional checkbox to remember that colour for future events with the same title, even when the preview count is zero. New imports and new manually entered titles use the rule. Choosing a swatch in the event form overrides the suggestion. Editing a saved event or accepting a revised import with the same source ID keeps its actual colour.
+### Set colours for several titles
+
+After adding or replacing a plan, **Настроить цвета** / **Farben einstellen** starts with the imported records from that file and period, including unchanged matches. Clear the plan checkbox to include other imports. To work with earlier plans at any time, open **Ещё → Цвета по названию** / **Mehr → Farben nach Titel**. This starts with all imported events.
+
+1. Choose the displayed week, the selected date's month or year, an inclusive date range, or all dates. Switch the source to manual or all events if needed. Search narrows the list. Only exact titles form a group, regardless of category.
+2. Pick a colour for each group you want to change. **Разные цвета** / **Verschiedene Farben** means cards in that group currently differ.
+3. To set a rule, tick **Запомнить цвет** / **Farbe merken**. Clear **Изменить карточки** / **Karten umfärben** to change just the rule. **Удалить правило** / **Regel löschen** removes the saved suggestion. Select all dates and all sources to see rules even after the last matching event is gone.
+4. Check the preview counts. They exclude cards already in the chosen colour. **Применить** / **Übernehmen** saves the visible groups' choices together. Hidden matches are excluded. Cancel or press Escape to discard the draft.
+
+Remembered colours apply to new manual events, new imports and additions during plan replacement across all dates. A manual swatch overrides the suggestion. Edits and reimports of a saved `sourceId` keep the individual card colour. The plan file needs no colour fields.
+
+**Отменить** / **Rückgängig** restores all colours and rules changed in the latest batch until you reload or apply another batch. If you dismiss the notice, the action is still available under **Ещё → Отменить изменение цветов** / **Mehr → Farbänderung rückgängig machen**. Undo stops if a target card is missing or a later edit changed an affected colour or rule. If you recolour cards added or updated by a plan replacement, undo the colour changes first, then [undo the replacement](#undo-the-latest-plan-replacement).
 
 ### Choose categories and reuse templates
 
@@ -259,6 +270,7 @@ The app uses HTML5, CSS3, JavaScript, localStorage for calendar records, and Ind
 | `script.js` | Calendar rendering and interactions |
 | `year-attachments.js` | Yearly attachment storage, file actions and binary backup packaging |
 | `weekly-paint.js` | Weekly card colours, title rules and undo |
+| `weekly-title-colours.js` | Post-import selection, title groups and colour preview |
 | `weekly-recovery.js` | Weekly trash, recovery journal and confirmations |
 | `weekly-management.js` | Weekly filters, selection and bulk deletion |
 | `weekly-replacement.js` | Monthly plan preview, replacement and undo |

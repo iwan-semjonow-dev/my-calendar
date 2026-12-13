@@ -8,6 +8,8 @@ const paintApply = document.querySelector("#apply-week-paint");
 const paintError = document.querySelector("#week-paint-error");
 const paintDialogError = document.querySelector("#week-paint-dialog-error");
 const paintResult = document.querySelector("#week-paint-result");
+const dismissPaintResult = document.querySelector("#dismiss-week-paint");
+const undoTitleColours = document.querySelector("#undo-title-colours");
 let weekPainting = false;
 let paintColour = weeklyColours[0][0];
 let paintAnchor = null;
@@ -50,8 +52,13 @@ function updateWeekPaintControls() {
   paintTools.hidden = !weekPainting;
   paintMore.hidden = !paintAnchor;
   if (paintAnchor) paintMore.textContent = t`Ещё события «${paintAnchor.title}»…`;
-  paintResult.hidden = !paintUndo;
-  if (paintUndo) paintResult.firstElementChild.textContent = t`Заливка применена: «${paintUndo.title}».`;
+  const multiple = paintUndo?.title === null;
+  paintResult.classList.toggle("thought-undo-toast", multiple);
+  dismissPaintResult.hidden = undoTitleColours.hidden = !multiple;
+  paintResult.hidden = !paintUndo || paintUndo.dismissed === true;
+  if (paintUndo) paintResult.firstElementChild.textContent = paintUndo.title
+    ? t`Заливка применена: «${paintUndo.title}».`
+    : t`Сохранено. Карточек: ${paintUndo.colours.size}. Правил: ${paintUndo.rules.size}.`;
 }
 
 function setWeekPainting(active) {
@@ -107,12 +114,29 @@ function paintSelection() {
   return { from, to, events };
 }
 
+function paintTouchesPlan(operation, ids) {
+  return operation.added.some(event => ids.has(event.id))
+    || operation.changed.some(({ after }) => ids.has(after.id));
+}
+
+function paintPlanWarning(ids) {
+  const operation = weekRecovery?.lastReplacement;
+  if (!operation || operation.expiresAt <= Date.now()) return "";
+  if (paintUndo?.replacementId === operation.id && paintTouchesPlan(operation, paintUndo.colours)) {
+    return t("Новая операция заменит отмену предыдущей заливки. Чтобы вернуть прежний план, сначала отмените ту заливку.");
+  }
+  return paintTouchesPlan(operation, ids)
+    ? t("Заливка заблокирует отмену замены плана. Чтобы вернуть план, сначала отмените заливку до перезагрузки страницы.")
+    : "";
+}
+
 function updatePaintPreview() {
   const { from, to, events } = paintSelection();
   const range = to ? `${formatDate(from)} — ${formatDate(to)}` : t`С ${formatDate(from)} включительно, без конечной даты`;
   const name = t(weeklyColours.find(([hex]) => hex === paintColour)[1]);
   paintDialog.style.setProperty("--paint-colour", paintColour);
   document.querySelector("#week-paint-preview").textContent = t`${name}. ${range}. Изменится карточек: ${events.length}.`;
+  showEventStorageError(document.querySelector("#week-paint-warning"), paintPlanWarning(new Set(events.map(event => event.id))));
   paintApply.disabled = !events.length && !(paintRemember.checked && paintSettings.rules.get(paintAnchor.title) !== paintColour);
 }
 
@@ -134,8 +158,8 @@ paintDialog.addEventListener("click", event => {
   if (event.target === paintDialog || event.target.closest("[data-close-dialog]")) closeDialog();
 });
 
-// Only the confirmed colour changes and optional title rule participate in this batch.
-function savePaintBatch(colours, snapshot, rule, errorElement) {
+// Both paint dialogs and undo use the same verified batch. An undefined rule removes that exact title.
+function savePaintBatch(colours, snapshot, changes, errorElement, undo = null) {
   if (restoreNeedsReload || weeklyStorageBlocked) {
     showEventStorageError(errorElement, weekLoadError.textContent || t("Перезагрузите страницу и проверьте сохранённые цвета."));
     return false;
@@ -145,13 +169,15 @@ function savePaintBatch(colours, snapshot, rule, errorElement) {
   const writes = new Map();
   const next = weeklyEvents.map(event => colours.has(event.id) ? { ...event, colour: colours.get(event.id) } : event);
   if (colours.size) writes.set(weeklyEventStorageKey, JSON.stringify(next));
-  if (rule) {
+  if (changes.size) {
     const rules = new Map(snapshot.rules);
-    if (rule.colour === undefined) rules.delete(rule.title);
-    else rules.set(rule.title, rule.colour);
+    for (const [title, colour] of changes) {
+      if (colour === undefined) rules.delete(title);
+      else rules.set(title, colour);
+    }
     const settings = { ...snapshot.settings, weeklyTitleColours: Object.fromEntries(rules) };
-    if (!rules.size && rule.removeEmptyField) delete settings.weeklyTitleColours;
-    writes.set(settingsStorageKey, rule.removeEmptyKey && !Object.keys(settings).length ? null : JSON.stringify(settings));
+    if (!rules.size && undo?.removeEmptyField) delete settings.weeklyTitleColours;
+    writes.set(settingsStorageKey, undo?.removeEmptyKey && !Object.keys(settings).length ? null : JSON.stringify(settings));
   }
   const attempted = [];
   try {
@@ -177,37 +203,75 @@ function savePaintBatch(colours, snapshot, rule, errorElement) {
   return true;
 }
 
+function applyPaintBatch(colours, rules, snapshot, errorElement, title = null) {
+  const previous = new Map();
+  for (const event of weeklyEvents) {
+    if (colours.has(event.id)) previous.set(event.id, event.colour);
+  }
+  if (!savePaintBatch(colours, snapshot, rules, errorElement)) return false;
+  paintUndo = {
+    title, previous, colours, rules,
+    replacementId: weekRecovery?.lastReplacement?.id,
+    previousRules: new Map([...rules.keys()].map(key => [key, snapshot.rules.get(key)])),
+    removeEmptyField: snapshot && !Object.hasOwn(snapshot.settings, "weeklyTitleColours"),
+    removeEmptyKey: snapshot?.raw === null,
+  };
+  showEventStorageError(paintError);
+  updateWeekPaintControls();
+  return true;
+}
+
 paintApply.addEventListener("click", () => {
   if (activeDialog !== paintDialog || paintApply.disabled) return;
   const { title } = paintAnchor;
-  const previous = new Map(paintSelection().events.map(event => [event.id, event.colour]));
-  const colours = new Map([...previous.keys()].map(id => [id, paintColour]));
-  const rule = paintRemember.checked && paintSettings.rules.get(title) !== paintColour ? { title, colour: paintColour } : null;
-  if (!savePaintBatch(colours, paintRemember.checked ? paintSettings : null, rule, paintDialogError)) return;
-  paintUndo = {
-    title, previous, colour: paintColour,
-    rule: rule && { title, colour: paintSettings.rules.get(title), removeEmptyField: !Object.hasOwn(paintSettings.settings, "weeklyTitleColours"), removeEmptyKey: paintSettings.raw === null },
-  };
-  closeDialog();
-  updateWeekPaintControls();
+  const colours = new Map(paintSelection().events.map(event => [event.id, paintColour]));
+  const rules = new Map();
+  if (paintRemember.checked && paintSettings.rules.get(title) !== paintColour) rules.set(title, paintColour);
+  if (applyPaintBatch(colours, rules, paintRemember.checked ? paintSettings : null, paintDialogError, title)) closeDialog();
 });
 
-document.querySelector("#undo-week-paint").addEventListener("click", () => {
+function dismissPaintNotice() {
+  if (paintUndo?.title !== null) return;
+  paintUndo.dismissed = true;
+  paintResult.hidden = true;
+}
+
+dismissPaintResult.addEventListener("click", () => {
+  dismissPaintNotice();
+  weekMore.focus({ preventScroll: true });
+});
+
+document.querySelector("#undo-week-paint").addEventListener("click", undoPaintBatch);
+undoTitleColours.addEventListener("click", () => {
+  closeDialog();
+  undoPaintBatch();
+});
+
+function undoPaintBatch() {
   if (!paintUndo || activeDialog) return;
-  const { title, colour, previous, rule } = paintUndo;
+  const { colours, previous, rules, previousRules } = paintUndo;
   const current = new Map(weeklyEvents.map(event => [event.id, event.colour]));
   let settings;
   try {
-    if ([...previous.keys()].some(id => current.get(id) !== colour)) throw new CalendarStorageError(t("Одна из карточек изменилась. Отмена остановлена, чтобы сохранить последующие изменения."));
-    if (rule) {
+    for (const [id, colour] of colours) {
+      if (current.get(id) !== colour) throw new CalendarStorageError(t("Одна из карточек изменилась. Отмена остановлена, чтобы сохранить последующие изменения."));
+    }
+    const operation = weekRecovery?.lastReplacement;
+    if (operation?.expiresAt > Date.now() && operation.id !== paintUndo.replacementId && paintTouchesPlan(operation, colours)) {
+      throw new CalendarStorageError(t("Сначала отмените замену плана, затем отмените изменение цветов."));
+    }
+    if (rules.size) {
       settings = readWeekColourRules();
-      if (settings.rules.get(title) !== colour) throw colourRulesChanged();
+      for (const [title, colour] of rules) {
+        if (settings.rules.get(title) !== colour) throw new CalendarStorageError(t("Правило цвета изменилось после заливки. Отмена остановлена."));
+      }
     }
   } catch (error) { showEventStorageError(paintError, storageErrorMessage(error)); return; }
-  if (!savePaintBatch(previous, settings, rule, paintError)) return;
+  if (!savePaintBatch(previous, settings, previousRules, paintError, paintUndo)) return;
+  const focusTarget = paintUndo.title ? paintToggle : weekMore;
   paintUndo = null;
   updateWeekPaintControls();
-  paintToggle.focus({ preventScroll: true });
-});
+  focusTarget.focus({ preventScroll: true });
+}
 
 updateWeekPaintControls();

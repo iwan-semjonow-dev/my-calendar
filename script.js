@@ -3272,6 +3272,8 @@ planConfirm.addEventListener("click", () => {
   }
   const next = weeklyEvents.map(event => replacements.get(event) || event).concat(additions);
   if (!saveWeeklyEvents(next, planError)) return;
+  const unchanged = planPreview.rows.filter(row => row.previous && row.status === "existing" && !row.reason);
+  offerPlanColours([...additions, ...replacements.values(), ...unchanged.map(row => row.previous)], planStart.min, planEnd.max);
   renderWeekEvents();
   closeDialog();
 });

@@ -213,6 +213,7 @@ function confirmPlanReplacement(preview) {
     const state = { ...weekRecovery, entries: [...deleted, ...weekRecovery.entries], lastReplacement };
     validateReplacementHistory(state);
     commitWeekRecovery(state, next);
+    offerPlanColours([...added, ...changed.map(item => item.after), ...result.unchanged], from, to);
     pendingWeekReview = null;
     renderWeekEvents();
     closeDialog();

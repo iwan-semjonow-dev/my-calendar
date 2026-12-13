@@ -12,6 +12,7 @@
     <script src="weekly-recovery.js" defer></script>
     <script src="weekly-management.js" defer></script>
     <script src="weekly-replacement.js" defer></script>
+    <script src="weekly-title-colours.js" defer></script>
   </head>
   <body>
     <div class="app" id="year-view">
@@ -167,6 +168,11 @@
         <button class="day-primary" type="button" id="add-week-event" aria-haspopup="dialog">＋ Добавить событие</button>
         <button class="weekly-back" type="button" id="import-monthly-plan" aria-haspopup="dialog" aria-controls="monthly-plan-dialog">Импорт плана</button>
         <input type="file" id="monthly-plan-file" accept=".json,application/json" hidden>
+        <div class="thought-undo-toast" id="plan-colour-offer" hidden>
+          <span role="status">План применён.</span>
+          <button type="button" id="configure-plan-colours" aria-haspopup="dialog">Настроить цвета</button>
+          <button type="button" id="dismiss-plan-colours" aria-label="Скрыть предложение">×</button>
+        </div>
         <button class="weekly-back" type="button" id="week-paint" aria-pressed="false" aria-controls="week-paint-tools"><span class="paint-swatch" aria-hidden="true"></span><span></span></button>
         <button class="weekly-back" type="button" id="week-more" aria-haspopup="dialog" aria-controls="week-actions">Ещё</button>
       </header>
@@ -174,7 +180,11 @@
         <div id="week-paint-palette" class="weekly-event-colours" role="group" aria-label="Цвет"></div>
         <button id="week-paint-more" class="day-secondary" type="button" aria-haspopup="dialog" hidden></button>
       </div>
-      <div id="week-paint-result" hidden><span role="status"></span> <button type="button" id="undo-week-paint" class="day-secondary">Отменить</button></div>
+      <div id="week-paint-result" hidden>
+        <span role="status"></span>
+        <button type="button" id="undo-week-paint" class="day-secondary">Отменить</button>
+        <button type="button" id="dismiss-week-paint" aria-label="Скрыть сообщение об изменении цветов" hidden>×</button>
+      </div>
       <p id="week-paint-error" class="weekly-event-error" role="alert" hidden></p>
       <div class="weekly-crumb">
         <strong id="week-range" aria-live="polite" aria-atomic="true"></strong>
@@ -195,10 +205,65 @@
           <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть окно"></button>
         </header>
         <button class="day-secondary" id="open-week-management" type="button" aria-haspopup="dialog">Управление событиями</button>
+        <button class="day-secondary" id="open-title-colours" type="button" aria-haspopup="dialog">Цвета по названию</button>
+        <button class="day-secondary" id="undo-title-colours" type="button" hidden>Отменить изменение цветов</button>
         <button class="day-secondary" id="open-week-trash" type="button" aria-haspopup="dialog">Корзина</button>
         <button class="day-secondary" id="undo-week-plan" type="button" aria-haspopup="dialog" hidden>Отменить замену плана</button>
         <p id="week-actions-error" class="weekly-event-error" role="alert" hidden></p>
         <p id="week-actions-status" class="week-feedback" role="status" hidden></p>
+      </section>
+    </div>
+    <div class="day-backdrop" id="week-title-colours" role="dialog" aria-modal="true" aria-labelledby="title-colours-heading" hidden>
+      <section class="day-dialog week-panel">
+        <header class="day-dialog-header">
+          <h2 id="title-colours-heading">Цвета по названию</h2>
+          <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть окно"></button>
+        </header>
+        <div class="week-scroll">
+          <div class="title-colour-filters">
+            <label class="yearly-field">Период
+              <select id="title-period">
+                <option value="all">Все сохранённые события</option>
+                <option value="week">Отображаемая неделя</option>
+                <option value="month">Выбранный месяц</option>
+                <option value="year">Выбранный год</option>
+                <option value="custom">Произвольный период</option>
+              </select>
+            </label>
+            <label class="yearly-field">Источник
+              <select id="title-source">
+                <option value="imported">Импортированные</option>
+                <option value="manual">Созданные вручную</option>
+                <option value="all">Все события</option>
+              </select>
+            </label>
+            <label class="yearly-field">Поиск по названию<input type="search" id="title-search" /></label>
+            <div class="week-date-pair" id="title-dates" hidden>
+              <label class="yearly-field">Дата начала<input type="date" id="title-start" min="0001-01-01" max="9999-12-31" required /></label>
+              <label class="yearly-field">Дата окончания<input type="date" id="title-end" min="0001-01-01" max="9999-12-31" required /></label>
+            </div>
+          </div>
+          <label class="title-option" hidden><input type="checkbox" id="title-plan-only" />Только события этого плана</label>
+          <p id="title-bounds"></p>
+          <p class="title-colour-hint">Запомненный цвет действует для новых событий с тем же названием независимо от периода.</p>
+          <div id="title-groups"></div>
+          <div id="title-picker" hidden>
+            <div class="weekly-event-colours" role="group" aria-label="Цвет"></div>
+            <div class="week-row">
+              <label class="title-option"><input id="title-paint" type="checkbox" />Изменить карточки</label>
+              <label class="title-option"><input id="title-remember" type="checkbox" />Запомнить цвет</label>
+              <label class="title-option"><input id="title-remove" type="checkbox" />Удалить правило</label>
+              <button type="button" class="day-secondary" id="title-reset">Сбросить</button>
+            </div>
+          </div>
+        </div>
+        <p id="title-colour-count" role="status"></p>
+        <p id="title-colour-warning" class="weekly-event-error" role="status" hidden></p>
+        <p id="title-colour-error" class="weekly-event-error" role="alert" hidden></p>
+        <footer class="day-dialog-footer">
+          <button type="button" class="day-secondary" data-close-dialog>Отмена</button>
+          <button type="button" class="day-primary" id="apply-title-colours" disabled>Применить</button>
+        </footer>
       </section>
     </div>
     <div class="day-backdrop" id="week-management" role="dialog" aria-modal="true" aria-labelledby="week-management-title" hidden>
@@ -307,6 +372,7 @@
           <option value="future">С выбранной даты и дальше</option>
         </select></label>
         <p><span class="paint-swatch" aria-hidden="true"></span> <span id="week-paint-preview" role="status"></span></p>
+        <p id="week-paint-warning" class="weekly-event-error" role="status" hidden></p>
         <label><input type="checkbox" id="week-paint-remember"> <span id="week-paint-rule-label"></span></label>
         <p id="week-paint-dialog-error" class="weekly-event-error" role="alert" hidden></p>
         <footer class="day-dialog-footer">
