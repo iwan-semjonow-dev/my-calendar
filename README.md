@@ -112,7 +112,7 @@ Copy the [December 2026 example](examples/monthly-plan-2026-12.json) to prepare 
 | `start`, `end` | Berlin wall-clock times on that date, written as `HH:MM`. The end must be later on the same day. Only the end can be `24:00`. Times retain minute precision in every browser time zone and at either grid step. |
 | `title`, `description` | Plain text in the original language. A nonblank, single-line title is required (up to 60 characters for a new event). The optional description can span several lines (up to 240 characters) and defaults to an empty string. |
 
-New entries use the initial category from the event form and the saved colour for their exact title, or blue if there is no matching rule. Reimporting an unchanged lesson skips it. Updates matched by `sourceId` keep the event's internal ID, colour, category and additional fields. In the default mode, omitted entries stay in place, as do manual events with a matching date, interval and title. A move is checked against the saved calendar, excluding only the event being moved.
+New imports start with **Без категории** / **Ohne Kategorie** and use the saved colour for their exact title, or blue if there is no matching rule. Reimporting an unchanged lesson skips it. Updates matched by `sourceId` keep the event's internal ID, colour, category and additional fields. In the default mode, omitted entries stay in place, as do manual events with a matching date, interval and title. A move is checked against the saved calendar, excluding only the event being moved.
 
 ### Replace a complete plan or part of it
 
@@ -152,7 +152,7 @@ Tick the optional checkbox to remember that colour for future events with the sa
 
 ### Choose categories and reuse templates
 
-Choose **Категория** and **Цвет** independently. The initial categories are **Учёба**, **Работа**, **Проект**, **Личное**, and **Финансы**. New events default to blue unless a title rule applies. They start with **Учёба** selected, falling back to the first available category or **Без категории**.
+Choose **Категория** and **Цвет** independently. The initial categories are **Учёба**, **Работа**, **Проект**, **Личное**, and **Финансы**. New events start with **Без категории** / **Ohne Kategorie** and default to blue unless a title rule applies. Opening an existing event keeps its saved category.
 
 Open **Категории** to add a name with **Добавить** (up to 32 characters, unique regardless of case). Confirming **Удалить категорию** moves its events to **Без категории** and preserves their colours and other details. Editing unrelated fields also preserves older events' missing or unknown categories and saved colours.
 

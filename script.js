@@ -2356,6 +2356,7 @@ let preferredWeekday = 0;
 let yearlyReturnContext = null;
 const weeklyDayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const weeklyCategoryStorageKey = "my-calendar-week-categories-v1";
+const defaultWeekCategory = "uncategorized";
 const initialWeeklyCategories = [
   { id: "study", label: "Учёба", defaultColour: "#4169e1" },
   { id: "work", label: "Работа", defaultColour: "#39995d" },
@@ -2967,10 +2968,6 @@ document.querySelector("#save-week-template").addEventListener("click", () => {
   } catch (error) { showEventStorageError(weekTemplateNotice, t`Не удалось сохранить шаблон. ${storageErrorMessage(error)} Черновик сохранён.`); }
 });
 
-function defaultWeekCategory() {
-  return weeklyCategories.find(item => item.id === "study")?.id || weeklyCategories[0]?.id || "uncategorized";
-}
-
 function openWeekEventForm(eventToEdit = null, opener = addWeekEventButton, initialSlot = null) {
   if (weekView.hidden || activeDialog || restoreNeedsReload) return;
   if (eventToEdit && !weeklyEvents.includes(eventToEdit)) return;
@@ -3006,8 +3003,7 @@ function openWeekEventForm(eventToEdit = null, opener = addWeekEventButton, init
     fields.date.add(new Option(formatDate(date), date));
   });
   fields.date.value = eventToEdit?.date || initialSlot?.date || displayedWeekDate;
-  const category = eventToEdit ? eventToEdit.category : defaultWeekCategory();
-  renderWeekCategoryOptions(category);
+  renderWeekCategoryOptions(eventToEdit ? eventToEdit.category : defaultWeekCategory);
   for (const [field, first, last] of [[fields.start, 0, 1440 - weekTimeStep], [fields.end, weekTimeStep, 1440]]) {
     field.replaceChildren();
     for (let minutes = first; minutes <= last; minutes += weekTimeStep) {
@@ -3115,7 +3111,7 @@ function reviewPlanRow(input, month, repeatedIds, rules) {
     return row;
   }
   const record = {
-    ...(previous || { category: defaultWeekCategory(), colour: rules.get(input.title) ?? weeklyColours[0][0] }),
+    ...(previous || { category: defaultWeekCategory, colour: rules.get(input.title) ?? weeklyColours[0][0] }),
     sourceId: input.sourceId, date: input.date, title: input.title, description: input.description ?? "",
     start: parseWeekTime(input.start, false, 1), end: parseWeekTime(input.end, true, 1),
   };
