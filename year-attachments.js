@@ -280,8 +280,15 @@ const yearFiles = (() => {
     }
   }
 
+  // Keep the expected post-replacement state paired with the schedule that was
+  // actually exported, including any legitimate edits made since replacement.
+  function weeklyDigest(backup) {
+    return digest(encoder.encode(JSON.stringify([backup.weeklyEvents, backup.weeklyRecovery])));
+  }
+
   async function pack(backup) {
     const files = inventory(backup);
+    backup.weeklyRecoverySha256 = await weeklyDigest(backup);
     if (!files.size) return new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
     const parts = [];
     const manifest = { ...backup, version: 3, files: [] };
@@ -307,7 +314,13 @@ const yearFiles = (() => {
       offset += length;
     } else header = await file.text();
     const result = validateCalendarBackup(header, binary);
-    const refs = inventory(result.backup);
+    const { backup } = result;
+    if (backup.weeklyRecovery || Object.hasOwn(backup, "weeklyRecoverySha256")) {
+      if (!backup.weeklyRecovery || backup.weeklyRecoverySha256 !== await weeklyDigest(backup)) {
+        throw new CalendarStorageError(t("Недельное расписание или корзина в копии повреждены. Выберите другой файл."));
+      }
+    }
+    const refs = inventory(backup);
     const blobs = new Map();
     if (binary) {
       const entries = result.backup.files;

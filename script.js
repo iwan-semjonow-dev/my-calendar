@@ -717,6 +717,10 @@ function readCalendarBackup() {
   for (const [name, key, parse, label] of backupSections(backup.version)) {
     backup[name] = read(key, label, parse);
   }
+  checkWeekJournal();
+  snapshots.set(weekJournalKey, null);
+  backup.weeklyRecovery = currentWeekRecovery(read(weekRecoveryKey, t("Корзина"), parseWeekRecovery));
+  validateWeekBackup(backup.weeklyEvents);
   // An explicitly saved empty v2 history takes precedence over legacy history.
   if (snapshots.get(historyStorageKey) === null) {
     backup.history = read(legacyHistoryStorageKey, t("История"), parseHistory);
@@ -813,6 +817,12 @@ function validateCalendarBackup(text, binary = false) {
     catch { throw new CalendarStorageError(t`Некорректные данные в разделе: ${label}.`); }
     writes.set(key, raw);
   }
+  if (backup.version >= 2) validateWeekBackup(backup.weeklyEvents);
+  if (Object.hasOwn(backup, "weeklyRecovery")) {
+    if (backup.version === 1) throw new CalendarStorageError(t("Данные корзины повреждены. Проверьте резервную копию."));
+    try { parseWeekRecovery(JSON.stringify(backup.weeklyRecovery)); }
+    catch { throw new CalendarStorageError(t("Данные корзины повреждены. Проверьте резервную копию.")); }
+  }
   // Older readers do not require this informational timestamp.
   if (Object.hasOwn(backup, "exportedAt")
     && (typeof backup.exportedAt !== "string" || !Number.isFinite(Date.parse(backup.exportedAt)))) {
@@ -822,8 +832,13 @@ function validateCalendarBackup(text, binary = false) {
 }
 
 function snapshotRestoreStorage(writes) {
-  return new Map([...writes.keys(), legacyHistoryStorageKey]
-    .map((key) => [key, localStorage.getItem(key)]));
+  const keys = new Set([...writes.keys(), legacyHistoryStorageKey]);
+  if (writes.has(weeklyEventStorageKey)) {
+    checkWeekJournal();
+    keys.add(weekJournalKey);
+    keys.add(weekRecoveryKey);
+  }
+  return new Map([...keys].map(key => [key, localStorage.getItem(key)]));
 }
 
 function restoreStorageMatches(snapshot) {
@@ -846,6 +861,16 @@ async function prepareBackupRestore() {
     let original;
     try { original = snapshotRestoreStorage(writes); }
     catch { throw new CalendarStorageError(t("Хранилище недоступно. Восстановление не подготовлено, данные не изменены.")); }
+    if (backup.weeklyRecovery) {
+      // Only discard expired entries after verifying the original backup bytes.
+      backup.weeklyRecovery = currentWeekRecovery(backup.weeklyRecovery);
+      writes.set(weekRecoveryKey, JSON.stringify(backup.weeklyRecovery));
+    } else if (backup.version >= 2 && original.get(weekRecoveryKey) !== null) {
+      // An old full backup replaces the active schedule. Its recipient keeps
+      // their trash, but an undo from a different schedule cannot be applied.
+      const current = currentWeekRecovery(parseWeekRecovery(original.get(weekRecoveryKey)));
+      if (current.lastReplacement) writes.set(weekRecoveryKey, JSON.stringify({ ...current, lastReplacement: null }));
+    }
     pendingRestore = { original, writes, blobs };
     const count = Object.values(backup.events).reduce((sum, records) => sum + records.length, 0);
     const weeklySummary = backup.version === 1
@@ -853,6 +878,11 @@ async function prepareBackupRestore() {
       : t`Будут заменены недельные события за все годы (${backup.weeklyEvents.length}), категории (${backup.weeklyCategories?.length ?? t("встроенный список")}) и недельные шаблоны (${backup.weeklyTemplates.length}).`;
     document.querySelector("#backup-restore-summary").textContent = t`Файл: ${file.name}\nГодовые данные за все годы и общие настройки будут заменены. Записи не объединяются.\nГодовой календарь: ${eventCount(count)}; мысли: ${backup.thoughts.length}; размещения мыслей: ${backup.thoughtPlacements.length}; годовые шаблоны: ${backup.templates.length}; записи истории: ${backup.history.length}; даты с отметками: ${Object.keys(backup.dayMarks).length}.\n${weeklySummary}\nПосле восстановления страница перезагрузится.`;
     showEventStorageError(restoreError);
+    document.querySelector("#backup-restore-summary").textContent += backup.weeklyRecovery
+      ? t`\nЗаписей в корзине: ${backup.weeklyRecovery.entries.length}. Сроки удаления сохраняются.`
+      : backup.version === 1 ? t("\nТекущая корзина и отмена замены плана сохранятся.")
+        : t("\nТекущая корзина сохранится. Отмена прежней замены плана станет недоступна.");
+    if (backup.weeklyRecovery?.lastReplacement) document.querySelector("#backup-restore-summary").textContent += t("\nБудет восстановлена последняя операция замены плана.");
     if (blobs.size) document.querySelector("#backup-restore-summary").textContent += t`\nФайлов для восстановления: ${blobs.size}.`;
     restoreConfirm.disabled = false;
     openDialog(restoreDialog, null, document.querySelector("#cancel-backup-restore"));
@@ -878,7 +908,8 @@ function rollbackBackupRestore(original, writes, attempted) {
   for (const [key, raw] of original) {
     try { if (localStorage.getItem(key) === raw) continue; }
     catch { /* An unreadable key cannot be claimed as restored. */ }
-    unresolved.push(backupSections(2).find(([, candidate]) => candidate === key)?.[3] || t("старая история"));
+    unresolved.push(key === weekRecoveryKey || key === weekJournalKey ? t("Корзина")
+      : backupSections(2).find(([, candidate]) => candidate === key)?.[3] || t("старая история"));
   }
   return unresolved;
 }
@@ -935,6 +966,9 @@ async function confirmBackupRestore() {
       }
       const attempted = [];
       try {
+        if (writes.has(weekRecoveryKey)) {
+          writes.set(weekRecoveryKey, JSON.stringify(currentWeekRecovery(parseWeekRecovery(writes.get(weekRecoveryKey)))));
+        }
         writeStorageBatch(original, writes, attempted);
         restored = true;
       } catch {
@@ -2728,7 +2762,10 @@ function weeklyDayKey(date) {
 
 function parseWeeklyEvents(raw) {
   if (raw === null) return [];
-  const records = JSON.parse(raw);
+  return validateWeeklyRecords(JSON.parse(raw));
+}
+
+function validateWeeklyRecords(records) {
   if (!Array.isArray(records)) throw new Error("Invalid weekly collection");
   const ids = new Set();
   for (const record of records) {
@@ -2767,6 +2804,7 @@ function saveWeeklyEvents(nextEvents, errorElement) {
     return false;
   }
   try {
+    checkWeekJournal();
     if (localStorage.getItem(weeklyEventStorageKey) !== weeklyStorageSnapshot) {
       showEventStorageError(errorElement, t("Недельные события изменились в другой вкладке после загрузки страницы. Запись остановлена. Скопируйте черновик и перезагрузите страницу, чтобы работать с актуальными данными."));
       return false;
@@ -3164,6 +3202,7 @@ function renderPlanRow(row) {
     const label = document.createElement("label");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
+    checkbox.checked = row.selected;
     checkbox.addEventListener("change", () => {
       row.selected = checkbox.checked;
       updatePlanConfirmation();
@@ -3181,6 +3220,7 @@ planFile.addEventListener("change", async () => {
   if (!file || activeDialog || weekView.hidden || restoreNeedsReload) return;
   const preview = { snapshot: weeklyStorageSnapshot, rows: [] };
   planPreview = preview;
+  resetPlanMode();
   planList.replaceChildren();
   showEventStorageError(planError);
   updatePlanConfirmation();
@@ -3199,10 +3239,9 @@ planFile.addEventListener("change", async () => {
     const error = validatePlanHeader(plan);
     if (error) throw new CalendarStorageError(error);
     checkPlanSnapshot(preview);
+    preview.plan = plan;
     preview.rows = reviewMonthlyPlan(plan, readWeekColourRules().rules);
-    planSummary.textContent = t`Месяц: ${plan.month}. Записей в файле: ${preview.rows.length}. Новые будут добавлены. Для замены отметьте изменённую запись.`;
-    for (const row of preview.rows) planList.append(renderPlanRow(row));
-    updatePlanConfirmation();
+    preparePlanMode(preview);
   } catch (error) { showEventStorageError(planError, storageErrorMessage(error)); }
 });
 
@@ -3216,6 +3255,10 @@ function checkPlanSnapshot(preview) {
 
 planConfirm.addEventListener("click", () => {
   if (activeDialog !== planDialog || !planPreview || planConfirm.disabled) return;
+  if (planPreview.replacement) {
+    confirmPlanReplacement(planPreview);
+    return;
+  }
   try {
     checkPlanSnapshot(planPreview);
     const rules = readWeekColourRules().rules;
@@ -3307,14 +3350,15 @@ function confirmWeekDeletion() {
     .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
   const position = visibleEvents.indexOf(event);
   const neighbour = visibleEvents[position + 1] || visibleEvents[position - 1];
-  if (!saveWeeklyEvents(weeklyEvents.filter((item) => item !== event), weekDeleteError)) return;
-  pendingWeekDeletion = null;
-  weekEventElements.delete(event);
-  renderWeekEvents();
-  const focusTarget = weekEventElements.get(neighbour) || addWeekEventButton;
-  dialogOpener = focusTarget;
-  closeDialog();
-  focusTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  runWeekAction(weekDeleteError, () => {
+    moveWeekEventsToTrash([event], "single");
+    pendingWeekDeletion = null;
+    weekEventElements.delete(event);
+    const focusTarget = weekEventElements.get(neighbour) || addWeekEventButton;
+    dialogOpener = focusTarget;
+    closeDialog();
+    focusTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  });
 }
 
 deleteWeekEventButton.addEventListener("click", requestWeekDeletion);
@@ -3904,7 +3948,8 @@ function confirmDeletion() {
 }
 
 function dismissDialog() {
-  if (restoreNeedsReload) return;
+  if (restoreNeedsReload || weekActionBusy) return;
+  if (activeDialog === weekReview) { returnFromWeekReview(); return; }
   if (activeDialog === categoryDeleteDialog) { returnToWeeklyCategories(); return; }
   if (activeDialog === categoryDialog) {
     pendingCategoryDeletion = null;
@@ -4087,7 +4132,7 @@ function handleDialogKeydown(event) {
     event.preventDefault();
     dismissDialog();
   } else if (event.key === "Tab") {
-    const controls = [...activeDialog.querySelectorAll("button, input, select, textarea")]
+    const controls = [...activeDialog.querySelectorAll("button, input, select, textarea, summary, [tabindex='0']")]
       .filter((control) => !control.hidden && !control.disabled && control.getClientRects().length > 0);
     const first = controls[0];
     const last = controls[controls.length - 1];

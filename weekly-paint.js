@@ -155,6 +155,7 @@ function savePaintBatch(colours, snapshot, rule, errorElement) {
   }
   const attempted = [];
   try {
+    checkWeekJournal();
     if (!restoreStorageMatches(original)) throw new CalendarStorageError(t("Недельные события или настройки изменились. Перезагрузите страницу и проверьте цвета."));
     writeStorageBatch(original, writes, attempted);
   } catch (error) {

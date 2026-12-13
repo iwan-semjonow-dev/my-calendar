@@ -80,12 +80,27 @@ Click **Неделя** / **Woche** beside the yearly heading to open the current
 
 - Use **＋ Добавить событие** to start at 18:00 on the selected date, or click a free interval in the grid to use that column's date and the start of that interval. Both methods propose one time step. Enter a title, adjust the fields, and choose **Сохранить событие**.
 - Events on the same date may touch but cannot overlap. With a 15-minute step, an event following 09:00–10:00 can start at 10:00. Starting it at 09:45 would overlap. The end must be later than the start and may be as late as 24:00.
-- Click a card or focus it and press Enter to edit its title, date within the displayed week, times, category, colour, or optional description. **Сохранить изменения** checks the interval against the other events. **Отмена** discards the draft. To delete the event, choose **Удалить**, check the saved title, date, and interval, then confirm with **Удалить**. Cancelling the confirmation returns to your draft.
+- Click a card or focus it and press Enter to edit its title, date within the displayed week, times, category, colour, or optional description. **Сохранить изменения** checks the interval against the other events. **Отмена** discards the draft. To delete the event, choose **Удалить**, check the saved title, date, and interval, then confirm with **Удалить**. Cancelling the confirmation returns to your draft. Confirming moves the saved event to the [weekly trash](#restore-or-permanently-delete-weekly-events).
+
+### Manage several weekly events
+
+1. Open **Ещё → Управление событиями** / **Mehr → Termine verwalten**. Choose the selected day, displayed week, selected month, selected year or a custom date range. The dates shown are inclusive. Week boundaries use your configured first weekday.
+2. Narrow the results by category, colour, source or part of the title. Search ignores case and surrounding spaces. Multiple categories or colours match any checked value within that group. All other filters still apply. The lists include custom colours, uncategorized events and older category IDs.
+3. Check individual results or select all matches and uncheck exceptions. Nothing starts selected. Changing filters drops hidden selections. Review the found and selected counts, then choose **Переместить в корзину** / **In den Papierkorb verschieben**.
+4. Check the count, dates and filters before confirming. The action covers the entire filtered period, even outside the displayed week. The success message links to this group in the trash.
+
+### Restore or permanently delete weekly events
+
+Open **Ещё → Корзина** / **Mehr → Papierkorb**. The newest groups appear first. Each shows why and when the events were removed and how long they remain. A confirmed single deletion, bulk deletion or plan replacement keeps the complete removed events for **30 × 24 hours** from deletion. Expired entries are cleared at startup, when opening the trash and before trash operations. Reopening or transferring a backup never restarts that clock.
+
+Choose one event, check several entries, or restore a whole group. Review the proposed restoration before confirming. An occupied interval, duplicate event ID or duplicate `sourceId` blocks that entry. When selected entries compete for a slot, the first eligible entry takes precedence. You can restore the eligible entries together and leave conflicts in the trash. Restored events keep their dates, times and colours. If a category no longer exists, the event returns without a category.
+
+Permanent deletion of selected entries and emptying the trash each require separate confirmation. Check the count carefully. These actions have no undo.
 
 ### Import a monthly plan
 
 1. Open any week, choose **Plan importieren** / **Импорт плана**, and select one JSON file. It can cover the whole month, including weeks outside the current view.
-2. Review the dates, times, titles, and results. New entries are ready to add. If an imported lesson has changed, compare the saved and proposed versions and tick its replacement checkbox to accept the change. Conflicting or invalid rows show a reason and are skipped.
+2. **Дополнить план** / **Plan ergänzen** is the default. Review the dates, times, titles, and results. New entries are ready to add. If an imported lesson has changed, compare the saved and proposed versions and tick its replacement checkbox to accept the change. Conflicting or invalid rows show a reason and are skipped.
 3. Choose **Übernehmen** / **Применить** to save the indicated number of entries together. Cancelling leaves the calendar unchanged. If another tab changed the weekly collection, reload and review the file again.
 
 Copy the [December 2026 example](examples/monthly-plan-2026-12.json) to prepare a plan. Save it as UTF-8 JSON with `format` set to `"my-calendar-monthly-plan"`, numeric `version` set to `1`, and `timeZone` set to `"Europe/Berlin"`. Set `month` to `YYYY-MM` (years 0001–9999) and supply an `events` array. Each entry has these fields.
@@ -97,9 +112,35 @@ Copy the [December 2026 example](examples/monthly-plan-2026-12.json) to prepare 
 | `start`, `end` | Berlin wall-clock times on that date, written as `HH:MM`. The end must be later on the same day. Only the end can be `24:00`. Times retain minute precision in every browser time zone and at either grid step. |
 | `title`, `description` | Plain text in the original language. A nonblank, single-line title is required (up to 60 characters for a new event). The optional description can span several lines (up to 240 characters) and defaults to an empty string. |
 
-New entries use the initial category from the event form and the saved colour for their exact title, or blue if there is no matching rule. Reimporting an unchanged lesson skips it. An existing manual event with the same date, start, end and title is also left untouched. An accepted replacement keeps the event's internal ID, colour, category and additional fields. Omitting a lesson from a file leaves its saved event in place.
+New entries use the initial category from the event form and the saved colour for their exact title, or blue if there is no matching rule. Reimporting an unchanged lesson skips it. Updates matched by `sourceId` keep the event's internal ID, colour, category and additional fields. In the default mode, omitted entries stay in place, as do manual events with a matching date, interval and title. A move is checked against the saved calendar, excluding only the event being moved.
 
-Intervals may touch. Overlapping entries within a file are flagged on both sides. A move is checked against the saved calendar, excluding only the event being moved. If another event still occupies the destination, free the slot and review the file again.
+### Replace a complete plan or part of it
+
+Use **Заменить план за выбранный период** / **Plan im gewählten Zeitraum ersetzen** only with a complete schedule for the dates you intend to replace. See the [complete December example](examples/monthly-plan-complete-2026-12.json). The same version 1 file needs one extra top-level field alongside `events`.
+
+```json
+{
+  "coverage": {
+    "complete": true,
+    "from": "2026-12-01",
+    "to": "2026-12-31",
+    "eventCount": 2
+  }
+}
+```
+
+Set `complete` to the boolean `true` only after verifying the source schedule. Both inclusive dates must fall within `month`, all rows must lie within those dates and `eventCount` must equal the number of rows in the entire file. The app can check the declaration and count but cannot detect a missing lesson if the producer also supplied a matching count. Files without valid coverage still support adding eligible rows.
+
+1. Keep the declared dates or narrow them, for example to 14–31 December. The selected period must contain at least one incoming event. A matching `sourceId` moving across either boundary blocks replacement.
+2. Expand the preview groups to compare changes, including the old and new times. Within the period, a nonblank string `sourceId` identifies an import. Missing imports move to the trash. Manual events, events with uncertain origin, identical records and dates outside the period stay as they are.
+3. Resolve any invalid rows, duplicate IDs and conflicts first. The app checks the **resulting** schedule, so two imports can exchange slots and adjacent intervals can touch. An overlap with a retained event blocks the whole replacement. If the incoming count is at least 25% lower than the current import count in the period, review the reduction and tick the acknowledgement.
+4. Choose **Заменить план** / **Plan ersetzen**, review the totals and confirm.
+
+### Undo the latest plan replacement
+
+Within 30 days, open **Ещё → Отменить замену плана** / **Mehr → Vorherigen Plan wiederherstellen**. Review and confirm to restore the previous versions, bring back the removed entries and move the new additions to the trash. This works after a reload. If a later edit, deletion, ID conflict or occupied slot prevents safe undo, the operation stops without overwriting subsequent changes.
+
+Only the latest successful replacement can be undone. Restoring or permanently deleting entries needed for that undo disables it after a warning.
 
 ### Colour weekly event cards
 
@@ -142,6 +183,7 @@ Short cards show less text to fit their duration. Open the card for full details
 | Yearly event templates | localStorage | Retained after a successful save |
 | Shared settings (language, yearly scale, first weekday, time step, main range, weekly background, weekly title colour rules) | localStorage | Retained after a successful save |
 | Weekly events, categories, and weekly templates | localStorage | Retained after a successful save |
+| Weekly trash and the latest plan replacement | localStorage | Up to 30 days from the operation |
 | Filter selection | In memory | Reset |
 | Displayed year | In memory | Current system year opens again |
 | Unsaved form edits and unconfirmed date or event selections | In memory | Discarded |
@@ -152,6 +194,8 @@ localStorage belongs to the browser, profile, and origin used to open the app. F
 Local storage is not a backup and does not automatically synchronize devices. Copying the application files or running `git push` does not transfer browser data. Use a calendar backup to move saved data between browsers, profiles, or devices.
 
 The app reports storage errors and blocks conflicting writes when saved records have changed in another tab. Unsaved input remains temporary: copy it before reloading if you need to keep it.
+
+Weekly operations that change both the trash and the schedule need extra space for a temporary journal. The app writes recovery data first, then the active weekly events. After an interruption it checks the saved values against the journal and finishes or rolls back the operation. If the values no longer match, it stops to protect other changes. Avoid editing in multiple tabs. A storage error can require freeing space before retrying.
 
 ## Backups and restoration
 
@@ -177,6 +221,10 @@ Before replacing a calendar, export its current data to a separate file if you m
 4. Select Restore data (**Восстановить данные**) to replace the saved calendar, or Cancel (**Отмена**) to leave it unchanged.
 
 In a full backup, an empty weekly list clears that collection. A backup made with the built-in category list restores that default, distinct from an intentionally empty list.
+
+Current version 2 JSON and version 3 manifests include `weeklyRecovery` version 1. This section replaces the receiving trash and the latest plan undo data, excluding expired records. The app verifies `weeklyRecoverySha256` against the saved weekly events and recovery section before discarding expired entries. The checksum detects accidental changes. The temporary write journal is never exported.
+
+Older version 2 and 3 files without this extension keep the receiving trash and clear the previous undo because the schedule is replaced. Version 1 leaves both the trash and the undo in place.
 
 Records are not merged. Selecting a file, cancelling, closing the confirmation, pressing Escape, or clicking its backdrop does not write changes. Unrelated browser storage keys are left alone.
 
@@ -211,6 +259,9 @@ The app uses HTML5, CSS3, JavaScript, localStorage for calendar records, and Ind
 | `script.js` | Calendar rendering and interactions |
 | `year-attachments.js` | Yearly attachment storage, file actions and binary backup packaging |
 | `weekly-paint.js` | Weekly card colours, title rules and undo |
+| `weekly-recovery.js` | Weekly trash, recovery journal and confirmations |
+| `weekly-management.js` | Weekly filters, selection and bulk deletion |
+| `weekly-replacement.js` | Monthly plan preview, replacement and undo |
 | `i18n.js` | Russian and German interface messages |
 
 ## Project direction

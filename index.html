@@ -9,6 +9,9 @@
     <script src="year-attachments.js" defer></script>
     <script src="script.js" defer></script>
     <script src="weekly-paint.js" defer></script>
+    <script src="weekly-recovery.js" defer></script>
+    <script src="weekly-management.js" defer></script>
+    <script src="weekly-replacement.js" defer></script>
   </head>
   <body>
     <div class="app" id="year-view">
@@ -165,6 +168,7 @@
         <button class="weekly-back" type="button" id="import-monthly-plan" aria-haspopup="dialog" aria-controls="monthly-plan-dialog">Импорт плана</button>
         <input type="file" id="monthly-plan-file" accept=".json,application/json" hidden>
         <button class="weekly-back" type="button" id="week-paint" aria-pressed="false" aria-controls="week-paint-tools"><span class="paint-swatch" aria-hidden="true"></span><span></span></button>
+        <button class="weekly-back" type="button" id="week-more" aria-haspopup="dialog" aria-controls="week-actions">Ещё</button>
       </header>
       <div id="week-paint-tools" hidden>
         <div id="week-paint-palette" class="weekly-event-colours" role="group" aria-label="Цвет"></div>
@@ -179,10 +183,119 @@
       </div>
       <p class="weekly-notice" id="week-boundary" hidden>Поддерживаются даты с 0001 по 9999 год. Позиции вне этого диапазона недоступны.</p>
       <p class="weekly-event-error" id="week-load-error" role="alert" hidden></p>
+      <p class="weekly-event-error" id="week-recovery-error" role="alert" hidden></p>
       <section class="weekly-calendar" tabindex="0" aria-label="Недельная сетка с 00:00 до 24:00, шаг 30 минут">
         <div class="weekly-days" id="week-days"></div>
       </section>
     </main>
+    <div class="day-backdrop" id="week-actions" role="dialog" aria-modal="true" aria-labelledby="week-actions-title" hidden>
+      <section class="day-dialog week-panel">
+        <header class="day-dialog-header">
+          <h2 id="week-actions-title">Действия с событиями</h2>
+          <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть окно"></button>
+        </header>
+        <button class="day-secondary" id="open-week-management" type="button" aria-haspopup="dialog">Управление событиями</button>
+        <button class="day-secondary" id="open-week-trash" type="button" aria-haspopup="dialog">Корзина</button>
+        <button class="day-secondary" id="undo-week-plan" type="button" aria-haspopup="dialog" hidden>Отменить замену плана</button>
+        <p id="week-actions-error" class="weekly-event-error" role="alert" hidden></p>
+        <p id="week-actions-status" class="week-feedback" role="status" hidden></p>
+      </section>
+    </div>
+    <div class="day-backdrop" id="week-management" role="dialog" aria-modal="true" aria-labelledby="week-management-title" hidden>
+      <section class="day-dialog week-panel">
+        <header class="day-dialog-header">
+          <h2 id="week-management-title">Управление событиями</h2>
+          <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть окно"></button>
+        </header>
+        <div class="week-scroll">
+          <div id="week-filters">
+            <label class="yearly-field">Период
+              <select id="manage-period">
+                <option value="day">Выбранный день</option>
+                <option value="week" selected>Отображаемая неделя</option>
+                <option value="month">Выбранный месяц</option>
+                <option value="year">Выбранный год</option>
+                <option value="custom">Произвольный период</option>
+              </select>
+            </label>
+            <label class="yearly-field">Источник
+              <select id="manage-source">
+                <option value="all">Все события</option>
+                <option value="manual">Созданные вручную</option>
+                <option value="imported">Импортированные</option>
+              </select>
+            </label>
+            <label class="yearly-field">Поиск по названию
+              <input id="manage-search" type="search" />
+            </label>
+            <div class="week-date-pair" id="manage-dates" hidden>
+              <label class="yearly-field">Дата начала<input type="date" id="manage-start" min="0001-01-01" max="9999-12-31" required /></label>
+              <label class="yearly-field">Дата окончания<input type="date" id="manage-end" min="0001-01-01" max="9999-12-31" required /></label>
+            </div>
+            <details class="week-match">
+              <summary id="manage-category-title">Категория</summary>
+              <div id="manage-categories"></div>
+            </details>
+            <details class="week-match">
+              <summary id="manage-colour-title">Цвет</summary>
+              <div id="manage-colours"></div>
+            </details>
+            <button type="button" class="day-secondary" id="manage-reset">Сбросить фильтры</button>
+          </div>
+          <p id="manage-bounds"></p>
+          <div class="week-row">
+            <button class="day-secondary" id="manage-all" type="button">Выбрать все найденные</button>
+            <button class="day-secondary" id="manage-none" type="button">Снять выделение</button>
+          </div>
+          <div id="manage-list"></div>
+        </div>
+        <p class="weekly-event-error" id="manage-error" role="alert" hidden></p>
+        <div id="manage-success" hidden>
+          <span class="week-feedback" role="status"></span>
+          <button class="day-secondary" type="button" id="manage-operation">Открыть операцию в корзине</button>
+        </div>
+        <footer class="day-dialog-footer">
+          <span id="manage-count" role="status"></span>
+          <button class="day-secondary weekly-delete" id="manage-delete" type="button" disabled></button>
+        </footer>
+      </section>
+    </div>
+    <div class="day-backdrop" id="week-trash" role="dialog" aria-modal="true" aria-labelledby="week-trash-title" hidden>
+      <section class="day-dialog week-panel">
+        <header class="day-dialog-header">
+          <h2 id="week-trash-title">Корзина</h2>
+          <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть окно"></button>
+        </header>
+        <div class="week-row">
+          <button class="day-secondary" id="trash-all" type="button">Выбрать все</button>
+          <button class="day-secondary" id="trash-none" type="button">Снять выделение</button>
+          <span id="trash-count" role="status"></span>
+        </div>
+        <div class="week-scroll" id="trash-list"></div>
+        <p class="weekly-event-error" id="trash-error" role="alert" hidden></p>
+        <p class="week-feedback" id="trash-result" role="status" hidden></p>
+        <footer class="day-dialog-footer">
+          <button class="day-secondary weekly-delete" id="trash-empty" type="button">Очистить корзину</button>
+          <button class="day-secondary weekly-delete" id="trash-purge" type="button">Удалить выбранные навсегда</button>
+          <button class="day-primary" id="trash-restore" type="button">Восстановить выбранные</button>
+        </footer>
+      </section>
+    </div>
+    <div class="day-backdrop" id="week-review" role="dialog" aria-modal="true" aria-labelledby="week-review-title" aria-describedby="week-review-text" hidden>
+      <section class="day-dialog week-panel">
+        <header class="day-dialog-header">
+          <h2 id="week-review-title"></h2>
+          <button class="settings-close" type="button" data-close-dialog aria-label="Закрыть подтверждение"></button>
+        </header>
+        <div class="week-scroll" id="week-review-text" tabindex="0"></div>
+        <ul class="week-scroll" id="week-review-events" aria-labelledby="week-review-title" tabindex="0" hidden></ul>
+        <p class="weekly-event-error" id="week-review-error" role="alert" hidden></p>
+        <footer class="day-dialog-footer">
+          <button class="day-secondary" type="button" id="week-review-cancel" data-close-dialog>Отмена</button>
+          <button class="day-primary" type="button" id="week-review-confirm"></button>
+        </footer>
+      </section>
+    </div>
     <div class="day-backdrop" id="week-paint-dialog" role="dialog" aria-modal="true" aria-labelledby="week-paint-title" hidden>
       <section class="day-dialog weekly-event-dialog">
         <header class="day-dialog-header">
@@ -210,8 +323,21 @@
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" /></svg>
           </button>
         </header>
-        <p id="monthly-plan-summary" role="status"></p>
-        <ol id="monthly-plan-rows" tabindex="0" aria-labelledby="monthly-plan-summary"></ol>
+        <div class="week-scroll" id="plan-body">
+          <fieldset id="plan-mode" hidden>
+            <legend>Режим импорта</legend>
+            <label><input type="radio" name="planMode" value="add" checked /> Дополнить план</label>
+            <label><input type="radio" name="planMode" value="replace" /> Заменить план за выбранный период</label>
+          </fieldset>
+          <div class="week-date-pair" id="plan-dates" hidden>
+            <label class="yearly-field">Дата начала<input type="date" id="plan-start" required /></label>
+            <label class="yearly-field">Дата окончания<input type="date" id="plan-end" required /></label>
+          </div>
+          <p id="monthly-plan-summary" role="status"></p>
+          <p class="weekly-notice" id="plan-warning" role="alert" hidden></p>
+          <label id="plan-reduction" hidden><input type="checkbox" /> Я проверил сокращённый план</label>
+          <ol id="monthly-plan-rows" tabindex="0" aria-labelledby="monthly-plan-summary"></ol>
+        </div>
         <p class="weekly-event-error" id="monthly-plan-error" role="alert" hidden></p>
         <footer class="day-dialog-footer">
           <button class="day-secondary" type="button" id="cancel-monthly-plan" data-close-dialog>Отмена</button>
@@ -270,6 +396,7 @@
           </button>
         </header>
         <p class="day-dialog-help" id="week-delete-copy"></p>
+        <p class="day-dialog-help">Событие можно восстановить из корзины в течение 30 суток.</p>
         <p class="weekly-event-error" id="week-delete-error" role="alert" hidden></p>
         <footer class="day-dialog-footer">
           <button class="day-secondary" id="cancel-week-delete" type="button" data-close-dialog>Отмена</button>
